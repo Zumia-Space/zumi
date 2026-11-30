@@ -63,7 +63,7 @@ export function errorText(code, t = i18nT) {
   // R6: the host's reason carries the numbers after the code (`budget_month: monthly budget 5.00 USD (2026-11): ...`).
   if (c.startsWith('budget_month')) return `${t('agent.err.budgetMonth')} ${c.slice(c.indexOf(':') + 1).trim()}`.trim();
   if (c.startsWith('budget_unreadable')) return `${t('agent.err.budgetUnreadable')} ${c.slice(c.indexOf(':') + 1).trim()}`.trim();
-  if (START_ERRORS.includes(c) || c === 'no_pending') return t(`agent.err.${c}`);
+  if (START_ERRORS.includes(c) || c === 'no_pending' || c === 'ask_limit') return t(`agent.err.${c}`);
   return `${t('agent.err.other')} (${c.slice(0, 80)})`;
 }
 
@@ -124,8 +124,8 @@ export function initAgentChat(zumi, $, { doc = typeof document === 'undefined' ?
   runsHead.dataset.i18n = 'agent.runs';
   const runsList = node('ul', 'agent-run-list', null, 'agent-run-list');
   for (const el of [head, frame, actList, runsHead, runsList]) panel.appendChild(el);
-  const stage = ($('analysis') && $('analysis').parentNode) || composer.parentNode;
-  stage.appendChild(panel);
+  // In the chat block, above the box (T-31-A15 P3): on the stage it opened under the 3D room, a native guest no host element can cover.
+  composer.insertBefore(panel, msg);
   apply(strip); apply(card); apply(panel);
 
   let state = EMPTY_STATE;
@@ -153,7 +153,8 @@ export function initAgentChat(zumi, $, { doc = typeof document === 'undefined' ?
     stop.hidden = !running;
     let line = note;
     if (running) line = `${t(state.phase === 'thinking' ? 'agent.thinking' : 'agent.working')} - ${usdText(state.costUsd)}`;
-    else if (state.status) line = `${t(`agent.status.${state.status}`)}${state.reason && state.status !== 'done' ? ` (${state.reason === 'cancelled' ? t('agent.byYou') : errorText(state.reason, t)})` : ''} - ${usdText(state.costUsd)}`;
+    // L4: a run that asked reads "Cần bạn"; its reason is the card id, never shown.
+    else if (state.status) line = `${t(`agent.status.${state.status}`)}${state.reason && (state.status === 'stopped' || state.status === 'error') ? ` (${state.reason === 'cancelled' ? t('agent.byYou') : errorText(state.reason, t)})` : ''} - ${usdText(state.costUsd)}`;
     statusEl.textContent = line;
     card.hidden = !state.confirm;
     cardText.textContent = state.confirm ? state.confirm.text : '';

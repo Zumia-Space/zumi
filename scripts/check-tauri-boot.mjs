@@ -248,7 +248,9 @@ const freshDir = (name, initial = null) => {
   const st = stores(dataDir);
   const boot = createBootReads({ dataDir, settings: st.get, saveSettings: st.set });
   const scenes = boot.listScenes();
-  ok(Object.keys(scenes).join() === 'selected,geometry,rooms,error' && scenes.selected === 'current' && Array.isArray(scenes.rooms) && scenes.rooms.length === 0 && scenes.error === null,
+  // OSS-02 0.3.9 (CoS ruling 1): `credits` is in the answer exactly when the official-only credit file sits beside rooms.json
+  const creditKey = fs.existsSync(path.join(ROOT, 'assets', 'rooms-video', 'room-credits.txt')) ? ',credits' : '';
+  ok(Object.keys(scenes).join() === `selected,geometry,rooms,error${creditKey}` && scenes.selected === 'current' && Array.isArray(scenes.rooms) && scenes.rooms.length === 0 && scenes.error === null,
     'scenes.list: { selected, geometry, rooms, error } - "current" and no video rooms without the videos folder (release-build answer)');
   ok(boot.selectScene('current').selected === 'current' && boot.selectScene('ghost').selected === 'current', 'scenes.select ignores an unknown id');
 

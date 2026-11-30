@@ -7,11 +7,15 @@
 // steps[], current_step {id,label,state}, last_activity_at, rev; attention.waiting[] {kind,id,task_id,text,rev,since}.
 
 import quickSpeech from './quick-speech.js';
+import { maskMoney } from './money-mask.mjs';
+import { kindWord } from './desk-feed.mjs';
 const { quickSpeechText, stepLabelOf } = quickSpeech;
 
 const INACTIVE_STATUS = new Set(['paused', 'closed']);
 export const MAX_UPDATES = 5;
-export const MAX_WAITING = 4;
+// T-31-DESK P5 (CoS 24-11): was 4, the oldest four. With 21 asks waiting, the newest (the client's) never reached the Waiting-on-you panel,
+// which scrolls. 40 keeps the 'hud:feed' message bounded and lists every ask the board holds today.
+export const MAX_WAITING = 40;
 // Panel caps (T-31 hud-panels, PLAN section 2). The T1/T2/T3 panels render these per-task fields; each one is bounded so
 // one long-lived task can never grow a 'hud:feed' message without limit. The true totals travel beside the caps
 // (stepTotal / askCount), so the panel never has to guess.
@@ -40,6 +44,13 @@ export function snippet(s, n = SNIPPET) {
  *  and a bare step id (the hand-written fixtures in check-hud.mjs) gets the task prefix. */
 const timeKeyOf = (taskId, stepId) => (String(stepId).includes('/') ? String(stepId) : `${taskId}/${stepId}`);
 const healthOf = (task) => (HEALTH.has(task.health) ? task.health : '');
+const count = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
+/** tasks[].progress as served -> { done, total }, or null when absent or malformed. */
+const progressOf = (task) => {
+  const p = task && task.progress;
+  const done = count(p && p.done), total = count(p && p.total);
+  return done == null || total == null ? null : { done: Math.min(done, total), total };
+};
 
 // ---------- refs: the links/files an ask or step carries (Laneboard public/markdown.js splitRefs format) ----------
 // A trailing line of " · "-separated refs: [label](https://…) or `D:/path` (optionally "label `D:/path`"). Inline
@@ -129,6 +140,9 @@ export function buildHudFeed(state) {
     return {
       id: t.id, title: snippet(t.title), status: t.status || '', at: t.last_activity_at || null,
       step: cur ? snippet(cur.label) : '', stepId: cur ? String(cur.id) : '', stepState: cur ? cur.state : '', doneCount: doneCountOf(t),
+      // SPEC-rev2 2 / APP-CONTRACT 2: phases done/total as the server computes them (guards.mjs progressOf); null = no phases or an old board.
+      // The card shows this, never a client count of steps; doneCount stays only for the done reaction.
+      progress: progressOf(t),
       refs: extractRefs(full && full.detail),
       goal: snippet(dropRefLines(t.goal), PANEL_SNIPPET), now: snippet(dropRefLines(t.now), PANEL_SNIPPET),
       health: healthOf(t), lane: snippet(t.lane, 40),
@@ -142,15 +156,17 @@ export function buildHudFeed(state) {
       doneAts: transitions.filter((x) => x.to === 'done').map((x) => x.at).reverse().slice(0, MAX_DONE), // newest first
     };
   });
-  const waitOut = waiting.slice(0, MAX_WAITING).map((w) => {
+  // GATE-OPUS-P5 N3: past the cap keep the NEWEST asks (the list stays oldest first), so a new ask always reaches the panel.
+  const waitOut = waiting.slice(-MAX_WAITING).map((w) => {
     const task = byId.get(w.task_id) || null;
     const title = snippet(task?.title || w.task_id);
     // quick.speech (T-31 0.2.3 B1 item 3): the spoken line is the task title + the ask's step label, sanitised --
     // never the raw ask `text` (often truncated/mangled, and it can carry urls, paths and markup).
     const step = stepLabelOf(task, w.step_id);
     return {
-      key: `${w.kind}:${w.id}`, kind: w.kind, taskId: w.task_id, title, step,
-      text: snippet(dropRefLines(w.text)),
+      // SPEC-rev2 4.1: the HỎI/THỬ label from the one rule the desk uses (ask_kind); '' for a step, unreceived or undelivered entry.
+      key: `${w.kind}:${w.id}`, kind: w.kind, label: kindWord(w), taskId: w.task_id, title, step,
+      text: snippet(maskMoney(dropRefLines(w.text))), // P5: money masked (before the cut), like every string the desk shows
       since: w.since || null, refs: extractRefs(w.text),
       // The task title alone (T-31 talk-mode, plan F5): no fallback to the raw task code, so a code can never be
       // spoken; the scheduler's line pool speaks the title + step, and a title-less ask uses the generic line.
@@ -163,6 +179,40 @@ export function buildHudFeed(state) {
     };
   });
   return { updates, waiting: waitOut, waitingCount: waiting.length, taskKeys, waitKeys, doneCounts: Object.fromEntries(tasks.map((t) => [t.id, doneCountOf(t)])) };
+}
+
+// ---------- status lines: once per TRANSITION, from the board's own flags (SPEC-rev2 4.2) ----------
+/**
+ * The park and stuck lines the board state calls for. A line is keyed by its transition, `<task>/<step>|park|<state_at>` or
+ * `<task>/<step>|stuck|<stuck.since>`, so a row write (a note, a receipt, a now/next push) is never a transition; re-entering a park gives
+ * a new `state_at`. Only the board's fields decide: `steps[].park` (a legit park) and `steps[].stuck` (an active step past its time). A
+ * plain blocked step (neither field, e.g. an old board) has no line: the app never infers "kẹt" from a state word or from `sub`.
+ * Paused and closed rows are skipped. Pure.
+ * @param {object} state  GET /api/v1/state
+ * @param {null|Iterable<string>} said  the keys already said; null = no store yet (the caller baselines: nothing is new)
+ * @returns {{ keys: string[], lines: Array<{key:string, cls:'park'|'stuck', taskId:string, stepId:string, title:string, step:string, until:string, since:string}> }}
+ *   keys: every transition key open now (the store is pruned to these); lines: the open ones not said yet, in board order
+ */
+export function statusLines(state, said) {
+  const tasks = (Array.isArray(state?.tasks) ? state.tasks : []).filter((t) => t && typeof t.id === 'string' && !INACTIVE_STATUS.has(t.status));
+  const keys = [];
+  const open = [];
+  for (const t of tasks) {
+    for (const s of Array.isArray(t.steps) ? t.steps : []) {
+      if (!s || s.id == null) continue;
+      const stepKey = timeKeyOf(t.id, s.id);
+      let cls = null; let since = '';
+      if (s.stuck && typeof s.stuck === 'object' && s.stuck.since) { cls = 'stuck'; since = String(s.stuck.since); }
+      else if (s.park && typeof s.park === 'object' && s.state_at) { cls = 'park'; since = String(s.state_at); }
+      if (!cls) continue;
+      const key = `${stepKey}|${cls}|${since}`;
+      keys.push(key);
+      open.push({ key, cls, taskId: t.id, stepId: String(s.id), title: String(t.title || ''), step: String(s.label || ''), until: cls === 'park' ? String(s.park.until || '') : '', since });
+    }
+  }
+  if (said == null) return { keys, lines: [] };
+  const done = new Set(said);
+  return { keys, lines: open.filter((l) => !done.has(l.key)) };
 }
 
 // ---------- dedupe: which tasks changed since the last read ----------

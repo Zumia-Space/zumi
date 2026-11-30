@@ -1,0 +1,506 @@
+{
+ "_about": "T-31-DESK P3 check-desk fixtures: SYNTHETIC board records in the app's board-state shape (before / after / later reads). Ids, kinds, roles, timestamps and reply links follow a real read so the desk rules are exercised; every body, ask text and task title is invented example text (OSS-02 PR #9 H1). Fake client \"Orvik\".",
+ "before": {
+  "tasks": [
+   {
+    "id": "L-01-BAND",
+    "title": "Bản thử: một bài hát ngắn cho trang giới thiệu"
+   },
+   {
+    "id": "V-03",
+    "title": "Công cụ thử: thêm một kiểu xuất ảnh mới"
+   },
+   {
+    "id": "T-31-DESK",
+    "title": "Zumi nói thành tiếng câu trả lời và việc cần quyết, trả lời ngay trong app"
+   },
+   {
+    "id": "F-04",
+    "title": "Trang thử: bố cục mới cho trang chủ"
+   },
+   {
+    "id": "OSS-02",
+    "title": "Mã nguồn: dọn issue và cập nhật README"
+   },
+   {
+    "id": "OSS-01",
+    "title": "Giới thiệu: chọn nơi đăng bài về Zumi"
+   },
+   {
+    "id": "C-53",
+    "title": "Client job c-53 for the shop"
+   },
+   {
+    "id": "C-54",
+    "title": "Client job c-54 for the shop"
+   },
+   {
+    "id": "3K-BOX",
+    "title": "Client job 3k-box for the shop"
+   }
+  ],
+  "messages": [
+   {
+    "id": "fb-28979",
+    "task_id": "OSS-01",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-20T11:53:14.337Z"
+   }
+  ],
+  "attention": {
+   "waiting": [
+    {
+     "kind": "ask",
+     "id": "ask-31944",
+     "task_id": "V-03",
+     "step_id": "ask-11230927",
+     "text": "[MÁY] BẬT LẠI MÁY THỬ ĐỂ CHẠY HÀNG CHỜ? Gì: hàng chờ ví dụ có vài việc đang chờ, máy thử đang tắt. Em đã chuẩn bị sẵn các bước.\nMặc định: Anh bấm Bật rồi Chạy\nTHỬ LẠI: mở hàng chờ ví dụ và xem số việc giảm dần",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T09:27:57.159Z"
+    }
+   ]
+  }
+ },
+ "after": {
+  "tasks": [
+   {
+    "id": "L-01-BAND",
+    "title": "Bản thử: một bài hát ngắn cho trang giới thiệu"
+   },
+   {
+    "id": "V-03",
+    "title": "Công cụ thử: thêm một kiểu xuất ảnh mới"
+   },
+   {
+    "id": "T-31-DESK",
+    "title": "Zumi nói thành tiếng câu trả lời và việc cần quyết, trả lời ngay trong app"
+   },
+   {
+    "id": "F-04",
+    "title": "Trang thử: bố cục mới cho trang chủ"
+   },
+   {
+    "id": "OSS-02",
+    "title": "Mã nguồn: dọn issue và cập nhật README"
+   },
+   {
+    "id": "OSS-01",
+    "title": "Giới thiệu: chọn nơi đăng bài về Zumi"
+   },
+   {
+    "id": "C-53",
+    "title": "Client job c-53 for the shop"
+   },
+   {
+    "id": "C-54",
+    "title": "Client job c-54 for the shop"
+   },
+   {
+    "id": "3K-BOX",
+    "title": "Client job 3k-box for the shop"
+   }
+  ],
+  "messages": [
+   {
+    "id": "fb-28979",
+    "task_id": "OSS-01",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-20T11:53:14.337Z"
+   },
+   {
+    "id": "fb-31937",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T09:23:57.796Z"
+   },
+   {
+    "id": "fb-31939",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Có, bản thử bài hát đã xong và nghe ổn ở cả loa ngoài lẫn tai nghe. Em giữ nhịp chậm như bản trước, chỉ đổi đoạn điệp khúc cho ngắn hơn một chút. Phần lời vẫn là lời mẫu, chưa phải lời thật. Nếu anh muốn, em làm thêm một bản có tiếng đàn rõ hơn để so sánh. Bản này dài khoảng một phút, đủ cho trang giới thiệu. Em để cả hai bản trong thư mục thử, tên ghi rõ ngày. Khi anh chọn xong, em xuất bản cuối và gắn vào trang. Nếu anh thấy giọng hát hơi to so với nhạc nền, em hạ xuống một chút là được. Mọi thứ khác giữ như cũ.",
+    "ts": "2026-11-23T09:25:32.903Z",
+    "reply_to": "fb-31937"
+   },
+   {
+    "id": "fb-31903",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:56:23.996Z"
+   },
+   {
+    "id": "fb-31915",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "CoS: example hand-off record for the fixture. The first step finished; the next step runs after the check passes.\nIf it fails: report the reason on this row and wait for the next read.",
+    "ts": "2026-11-23T08:59:30.441Z",
+    "reply_to": "fb-31903"
+   },
+   {
+    "id": "fb-31879",
+    "task_id": "OSS-02",
+    "kind": "approve",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:46:07.681Z"
+   },
+   {
+    "id": "fb-31886",
+    "task_id": "OSS-02",
+    "kind": "receipt",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Đổi: bản ghi ví dụ cho bộ kiểm tra, không phải bản ghi thật\nLàm: bước 1 xong; bước 2 chạy khi kiểm tra đạt\nBản tin: mỗi bước có một dòng kết quả",
+    "ts": "2026-11-23T08:47:41.515Z",
+    "reply_to": "fb-31879"
+   },
+   {
+    "id": "fb-24600",
+    "task_id": "V-03",
+    "kind": "cos-report",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Báo cáo ví dụ: bước thử chạy lại lúc 08:00, sau đó mỗi 2 tiếng một lần cho đến khi xong.",
+    "ts": "2026-11-17T22:41:37.308Z"
+   },
+   {
+    "id": "fb-28981",
+    "task_id": "OSS-01",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Em đang xem công cụ thử có đường nào cho một trợ lý khác gửi việc vào không. Có kết quả em trả lời anh ở đây, kèm cách làm và rủi ro.",
+    "ts": "2026-11-20T11:54:45.217Z",
+    "reply_to": "fb-28979"
+   },
+   {
+    "id": "fb-31088",
+    "task_id": "C-54",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-22T08:05:37.819Z"
+   },
+   {
+    "id": "fb-31096",
+    "task_id": "C-54",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Orvik đã nhận bản nháp, em gửi báo giá 500k cho Orvik chiều nay.\nNÓI: Em đã gửi bản nháp cho Orvik rồi anh.",
+    "ts": "2026-11-22T08:07:27.862Z",
+    "reply_to": "fb-31088"
+   }
+  ],
+  "attention": {
+   "waiting": [
+    {
+     "kind": "ask",
+     "id": "ask-31944",
+     "task_id": "V-03",
+     "step_id": "ask-11230927",
+     "text": "[MÁY] BẬT LẠI MÁY THỬ ĐỂ CHẠY HÀNG CHỜ? Gì: hàng chờ ví dụ có vài việc đang chờ, máy thử đang tắt. Em đã chuẩn bị sẵn các bước.\nMặc định: Anh bấm Bật rồi Chạy\nTHỬ LẠI: mở hàng chờ ví dụ và xem số việc giảm dần",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T09:27:57.159Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-31998-1",
+     "task_id": "T-31-DESK",
+     "step_id": "ask-a1-voice",
+     "text": "[GIỌNG] ZUMI TỰ NÓI THÀNH TIẾNG KHI CÓ CÂU TRẢ LỜI HOẶC VIỆC CẦN ANH QUYẾT, HAY CHỈ HIỆN CHỮ RỒI ANH BẤM MỚI ĐỌC?\nGì: Zumi đọc câu trả lời và câu hỏi cần quyết bằng giọng đang dùng trong app.\nLưu ý: nội dung đọc to thì người ngồi gần cũng nghe được.\nGiờ yên lặng và nút tắt tiếng giữ như cũ: lúc đó chỉ hiện chữ.\nMặc định: tự nói thành tiếng; tiếng báo xong từng bước thì thôi không đọc nữa.\nTHỬ LẠI: sau khi cài bản mới, bấm Hỏi lại trên một việc bất kỳ; Zumi nói câu trả lời và hiện bong bóng trong khung chat.",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:20:40.078Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90053",
+     "task_id": "C-53",
+     "step_id": "ask-ask-90053",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:05:00.000Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90091",
+     "task_id": "3K-BOX",
+     "step_id": "ask-ask-90091",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:06:00.000Z"
+    }
+   ]
+  }
+ },
+ "later": {
+  "tasks": [
+   {
+    "id": "L-01-BAND",
+    "title": "Bản thử: một bài hát ngắn cho trang giới thiệu"
+   },
+   {
+    "id": "V-03",
+    "title": "Công cụ thử: thêm một kiểu xuất ảnh mới"
+   },
+   {
+    "id": "T-31-DESK",
+    "title": "Zumi nói thành tiếng câu trả lời và việc cần quyết, trả lời ngay trong app"
+   },
+   {
+    "id": "F-04",
+    "title": "Trang thử: bố cục mới cho trang chủ"
+   },
+   {
+    "id": "OSS-02",
+    "title": "Mã nguồn: dọn issue và cập nhật README"
+   },
+   {
+    "id": "OSS-01",
+    "title": "Giới thiệu: chọn nơi đăng bài về Zumi"
+   },
+   {
+    "id": "C-53",
+    "title": "Client job c-53 for the shop"
+   },
+   {
+    "id": "C-54",
+    "title": "Client job c-54 for the shop"
+   },
+   {
+    "id": "3K-BOX",
+    "title": "Client job 3k-box for the shop"
+   }
+  ],
+  "messages": [
+   {
+    "id": "fb-28979",
+    "task_id": "OSS-01",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-20T11:53:14.337Z"
+   },
+   {
+    "id": "fb-31937",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T09:23:57.796Z"
+   },
+   {
+    "id": "fb-31939",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Có, bản thử bài hát đã xong và nghe ổn ở cả loa ngoài lẫn tai nghe. Em giữ nhịp chậm như bản trước, chỉ đổi đoạn điệp khúc cho ngắn hơn một chút. Phần lời vẫn là lời mẫu, chưa phải lời thật. Nếu anh muốn, em làm thêm một bản có tiếng đàn rõ hơn để so sánh. Bản này dài khoảng một phút, đủ cho trang giới thiệu. Em để cả hai bản trong thư mục thử, tên ghi rõ ngày. Khi anh chọn xong, em xuất bản cuối và gắn vào trang. Nếu anh thấy giọng hát hơi to so với nhạc nền, em hạ xuống một chút là được. Mọi thứ khác giữ như cũ.",
+    "ts": "2026-11-23T09:25:32.903Z",
+    "reply_to": "fb-31937"
+   },
+   {
+    "id": "fb-31903",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:56:23.996Z"
+   },
+   {
+    "id": "fb-31915",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "CoS: example hand-off record for the fixture. The first step finished; the next step runs after the check passes.\nIf it fails: report the reason on this row and wait for the next read.",
+    "ts": "2026-11-23T08:59:30.441Z",
+    "reply_to": "fb-31903"
+   },
+   {
+    "id": "fb-31879",
+    "task_id": "OSS-02",
+    "kind": "approve",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:46:07.681Z"
+   },
+   {
+    "id": "fb-31886",
+    "task_id": "OSS-02",
+    "kind": "receipt",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Đổi: bản ghi ví dụ cho bộ kiểm tra, không phải bản ghi thật\nLàm: bước 1 xong; bước 2 chạy khi kiểm tra đạt\nBản tin: mỗi bước có một dòng kết quả",
+    "ts": "2026-11-23T08:47:41.515Z",
+    "reply_to": "fb-31879"
+   },
+   {
+    "id": "fb-24600",
+    "task_id": "V-03",
+    "kind": "cos-report",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Báo cáo ví dụ: bước thử chạy lại lúc 08:00, sau đó mỗi 2 tiếng một lần cho đến khi xong.",
+    "ts": "2026-11-17T22:41:37.308Z"
+   },
+   {
+    "id": "fb-28981",
+    "task_id": "OSS-01",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Em đang xem công cụ thử có đường nào cho một trợ lý khác gửi việc vào không. Có kết quả em trả lời anh ở đây, kèm cách làm và rủi ro.",
+    "ts": "2026-11-20T11:54:45.217Z",
+    "reply_to": "fb-28979"
+   },
+   {
+    "id": "fb-31088",
+    "task_id": "C-54",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-22T08:05:37.819Z"
+   },
+   {
+    "id": "fb-31096",
+    "task_id": "C-54",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Orvik đã nhận bản nháp, em gửi báo giá 500k cho Orvik chiều nay.\nNÓI: Em đã gửi bản nháp cho Orvik rồi anh.",
+    "ts": "2026-11-22T08:07:27.862Z",
+    "reply_to": "fb-31088"
+   },
+   {
+    "id": "fb-28983",
+    "task_id": "OSS-01",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Kết quả ví dụ: (1) công cụ thử không có cổng chính thức để trợ lý khác gửi việc. (2) Tài liệu không nói gì về việc tự đăng bài. (3) Rủi ro: chưa rõ, cần thử thêm trên một máy riêng.",
+    "ts": "2026-11-23T10:30:00.000Z",
+    "reply_to": "fb-28979"
+   }
+  ],
+  "attention": {
+   "waiting": [
+    {
+     "kind": "ask",
+     "id": "ask-31944",
+     "task_id": "V-03",
+     "step_id": "ask-11230927",
+     "text": "[MÁY] BẬT LẠI MÁY THỬ ĐỂ CHẠY HÀNG CHỜ? Gì: hàng chờ ví dụ có vài việc đang chờ, máy thử đang tắt. Em đã chuẩn bị sẵn các bước.\nMặc định: Anh bấm Bật rồi Chạy\nTHỬ LẠI: mở hàng chờ ví dụ và xem số việc giảm dần",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T09:27:57.159Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-31998-1",
+     "task_id": "T-31-DESK",
+     "step_id": "ask-a1-voice",
+     "text": "[GIỌNG] ZUMI TỰ NÓI THÀNH TIẾNG KHI CÓ CÂU TRẢ LỜI HOẶC VIỆC CẦN ANH QUYẾT, HAY CHỈ HIỆN CHỮ RỒI ANH BẤM MỚI ĐỌC?\nGì: Zumi đọc câu trả lời và câu hỏi cần quyết bằng giọng đang dùng trong app.\nLưu ý: nội dung đọc to thì người ngồi gần cũng nghe được.\nGiờ yên lặng và nút tắt tiếng giữ như cũ: lúc đó chỉ hiện chữ.\nMặc định: tự nói thành tiếng; tiếng báo xong từng bước thì thôi không đọc nữa.\nTHỬ LẠI: sau khi cài bản mới, bấm Hỏi lại trên một việc bất kỳ; Zumi nói câu trả lời và hiện bong bóng trong khung chat.",
+     "options": [],
+     "rev": 2,
+     "since": "2026-11-23T10:20:40.078Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90053",
+     "task_id": "C-53",
+     "step_id": "ask-ask-90053",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:05:00.000Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90091",
+     "task_id": "3K-BOX",
+     "step_id": "ask-ask-90091",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:06:00.000Z"
+    }
+   ]
+  }
+ }
+}

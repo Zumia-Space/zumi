@@ -74,6 +74,8 @@ const LEAD_TAG = /^\s*\[\s*([a-z][a-z-]*)\s*\]/i;
 // Motion (T-31-ROOM motion P4): the agent may lead with ONE `[move: words]` tag (the room's seated motion: src/renderer/reflex/seated-motion.js
 // parseMotionText, the same grammar as the chat's /move command). It is stripped from the display and the voice wherever it stands; only
 // a leading one counts. The text goes back to the renderer as `motion`, which validates it; nothing here interprets it.
+const BACKGROUND_KINDS = ['tidy']; // T-31 alpha.16: the background jobs that may call the model (usage-ledger.js KINDS has each)
+const BACKGROUND_MAX_CHARS = 12000; // a tidy reply: up to 10 operations, a merged note of up to 400 characters each
 const COMPOSE_MAX_TOKENS = 900; // a seated motion's JSON (src/main/motion-compose.js: at most 8 s of elements) fits well under it
 const MOVE_LEAD = /^\s*\[\s*move\s*:\s*([^\]\n]{1,200})\]/i;
 const MOVE_TAG = /[ \t]*\[\s*move\s*:[^\]\n]{0,200}\]/gi;
@@ -487,7 +489,7 @@ async function postModelTurn(messages, tools, key, { fetchImpl = fetch, model, p
   }
 }
 // One non-streamed call with ready-made messages (the reply's fallback, and the Plan / Check role calls).
-async function postChat(messages, key, { fetchImpl = fetch, model = MODEL, routing = null, maxTokens, timeoutMs = TIMEOUT_MS, provider = PROVIDERS.openrouter } = {}) {
+async function postChat(messages, key, { fetchImpl = fetch, model = MODEL, routing = null, maxTokens, timeoutMs = TIMEOUT_MS, provider = PROVIDERS.openrouter, maxChars = 4000 } = {}) {
   const t0 = Date.now();
   const url = providerChatUrl(provider);
   const body = requestBody(model, messages, routing, false, { maxTokens, provider });
@@ -514,7 +516,7 @@ async function postChat(messages, key, { fetchImpl = fetch, model = MODEL, routi
     if (!text) return { ok: false, ms, headersMs, error: 'bad_response' };
     const u = j.usage || null;
     const usage = u ? { in: u.prompt_tokens || 0, out: u.completion_tokens || 0, total: u.total_tokens || 0 } : null;
-    return { ok: true, ms, headersMs, text: text.slice(0, 4000), usage, provider: typeof j.provider === 'string' ? j.provider : null, reasoningTokens: reasoningTokensOf(u) };
+    return { ok: true, ms, headersMs, text: text.slice(0, maxChars), usage, provider: typeof j.provider === 'string' ? j.provider : null, reasoningTokens: reasoningTokensOf(u) };
   } catch (e) {
     const ms = Date.now() - t0;
     const timeout = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
@@ -853,6 +855,20 @@ function createChatBrain(opts = {}) {
     return r.ok ? { ok: true, text: r.text } : { ok: false, error: r.error };
   }
 
+  // T-31 alpha.16 L2: one non-streamed call on the Do model and key for a background job (the nightly memory tidy-up, memory-tidy.mjs builds the
+  // messages): no tools field, never a retry, a usage line of the job's own kind. Never logs the messages or the answer. Only BACKGROUND_KINDS.
+  async function backgroundCall(kind, messages, { maxTokens, timeoutMs } = {}) {
+    if (!BACKGROUND_KINDS.includes(kind) || !Array.isArray(messages) || !messages.length) return { ok: false, error: 'bad_request' };
+    const key = readKey();
+    if (!key) return { ok: false, error: 'no_key' };
+    const route = currentRoute();
+    const r = await postChat(messages, key, { fetchImpl: opts.fetchImpl, model: route.model, routing: { reasoningOff: true, effort: route.effort, effortOk: true }, maxTokens, timeoutMs, provider, maxChars: BACKGROUND_MAX_CHARS });
+    const u = r.usage || {};
+    reportUsage({ model: route.model, kind, in: u.in || 0, out: u.out || 0, total: u.total || 0, ms: r.ms, ok: r.ok });
+    log(`chat-brain: ${kind} ${r.ok ? 'ok' : r.error} model=${route.model} ms=${r.ms}`);
+    return r.ok ? { ok: true, text: r.text } : { ok: false, error: r.error };
+  }
+
   function status() {
     if (!hasKey()) return { enabled: false, mode: 'off', reason: `no ${provider.label} key saved` };
     return { enabled: true, mode: 'byo', reason: null, provider: provider.label, model: currentRoute().model };
@@ -881,6 +897,14 @@ function createChatBrain(opts = {}) {
   }
   // `host`: what only the host may add to a turn ({ memoryBlock, voiceNote }), never read from the page's object `p` (Electron's main.js passes
   // the page's talk:turn payload through as-is). The block is cut to MEMORY_BLOCK_MAX_CHARS whatever the caller sends.
+  /** The host's tools for the reply request -> { tools, apply(args, name) } or null. Accepts { tool, apply(args) } (R6f) and { tools, apply(args, name) } (L3). */
+  function hostToolsOf(host) {
+    const h = host && host.memoryTool;
+    if (!h || typeof h.apply !== 'function') return null;
+    if (Array.isArray(h.tools) && h.tools.length && h.tools.every((t) => t && t.function && typeof t.function.name === 'string')) return { tools: h.tools, apply: h.apply };
+    return h.tool && h.tool.function ? { tools: [h.tool], apply: (args) => h.apply(args) } : null;
+  }
+
   function gate(p, host = null) {
     const key = readKey();
     applyRoute();
@@ -896,8 +920,9 @@ function createChatBrain(opts = {}) {
       // The anti-repeat note (voice-note.mjs), host only, cut to VOICE_NOTE_MAX_CHARS. Only the reply's own request carries it:
       // `message` (history, memory grounding, Plan, Check) stays the user's words.
       voiceNote: host && typeof host.voiceNote === 'string' && host.voiceNote ? host.voiceNote.slice(0, VOICE_NOTE_MAX_CHARS) : undefined,
-      // R6f: the reply model's memory tool, from the host only ({ tool, apply(args) -> { result } }); the page can never supply one.
-      memoryTool: host && host.memoryTool && host.memoryTool.tool && typeof host.memoryTool.apply === 'function' ? host.memoryTool : null,
+      // R6f: the reply model's memory tool, from the host only; the page can never supply one. alpha.16 L3: the host may offer several
+      // (memory_update and card_answer) as { tools, apply(args, name) }; one tool { tool, apply(args) } is the same thing with one entry.
+      memoryTool: hostToolsOf(host),
       // null = the page sent something that is not a list of allowed images (turnStream / turn refuse it before any call).
       images: cleanImages(p && p.images),
     };
@@ -994,7 +1019,7 @@ function createChatBrain(opts = {}) {
     };
     // R6f: the reply model may hold the host's memory tool (a Look up call never does: it has its own routing). One request either way; a
     // model the provider refuses the tool for is asked again without it, and not offered it again while this model is in use.
-    let tools = g.memoryTool && !look && !noTools.has(turnModel) ? [g.memoryTool.tool] : null;
+    let tools = g.memoryTool && !look && !noTools.has(turnModel) ? g.memoryTool.tools.slice() : null;
     let thread = messages;
     let toolChoice = 'auto';
     const attempt = () => {
@@ -1033,7 +1058,7 @@ function createChatBrain(opts = {}) {
       if (r.ok && r.toolCalls && r.toolCalls.length && g.memoryTool) {
         const calls = r.toolCalls.slice(0, 2);
         const done = [];
-        for (const c of calls) { let result = ''; try { if (c.name === g.memoryTool.tool.function.name) result = String((await g.memoryTool.apply(c.args)).result || ''); } catch (e) { log(`chat-brain: memory tool failed: ${scrub((e && e.message) || String(e), g.key)}`); } done.push({ c, result: result || 'Nothing was changed.' }); }
+        for (const c of calls) { let result = ''; try { if (g.memoryTool.tools.some((t) => t.function.name === c.name)) result = String((await g.memoryTool.apply(c.args, c.name)).result || ''); } catch (e) { log(`chat-brain: memory tool failed: ${scrub((e && e.message) || String(e), g.key)}`); } done.push({ c, result: result || 'Nothing was changed.' }); }
         if (!headSent && !parser.raw().trim()) {
           thread = [...messages, { role: 'assistant', content: null, tool_calls: done.map(({ c }) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) }, ...(c.extra ? { extra_content: c.extra } : {}) })) }, ...done.map(({ c, result }) => ({ role: 'tool', tool_call_id: c.id, content: result }))];
           toolChoice = 'none';
@@ -1112,7 +1137,7 @@ function createChatBrain(opts = {}) {
     return r;
   }
 
-  return { status, turn, turnStream, abortTurn, composeMotion, hasKey, modelTurn, cancelModelTurn, listModels, defaultModel, provider, legacyOpenRouter, routing: () => ({ ...routing }) };
+  return { status, turn, turnStream, abortTurn, composeMotion, backgroundCall, hasKey, modelTurn, cancelModelTurn, listModels, defaultModel, provider, legacyOpenRouter, routing: () => ({ ...routing }) };
 }
 
 module.exports = { MOVE_RULE, createChatBrain, abortTurn, buildMessages, callChat, streamChat, parseCheck, fetchModelList, assertAllowedUrl, parseReplyIntent, createReplyParser, ruleIntent, isClaudeModel, classifyUpstreamError, SPEECH_INTENTS, EMOTIONS, EMOTION_PRESETS, ALLOWED_ORIGIN, CHAT_PATH, MODELS_PATH, MODEL, MODEL_ID_RE, EFFORTS, SYSTEM_PROMPT, BOARD_RULE, PIN_MAX_FIRST_TOKEN_MS, FIRST_TOKEN_MS, IDLE_MS };

@@ -179,6 +179,15 @@
 .nb-jrow { padding: 7px 4px 8px; border-bottom: 1px dashed var(--line-faint); }
 .nb-jrow .nb-text { margin-top: 4px; overflow-wrap: anywhere; }
 .nb-ai-chip { color: var(--question); border-color: var(--question); }
+/* alpha.16 L2, the nightly tidy-up (memory-tidy-ui.js): one run is one closed group in the journal, a hairline frame on the same faint line; its
+   head reads like a journal row (chip, when, counts, Undo on the right). The archived filter sits after Notes / Conversations. */
+.nb-tidy-group { margin: 6px 0; border: 1px solid var(--line-faint); }
+.nb-tidy-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 6px 6px 8px; cursor: pointer; font-size: 12px; }
+.nb-tidy-head:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+.nb-tidy-counts { color: var(--foreground); }
+.nb-tidy-group > .nb-list { padding: 0 6px 2px 10px; border-top: 1px dashed var(--line-faint); }
+.nb-tidy-group .nb-jrow:last-child { border-bottom: 0; }
+.nb-kind-archived[hidden], .nb-tidy-run[hidden], .nb-more[hidden] { display: none; }
 
 /* the card collapses to its head strip while it would cover the "No model yet" panel (boot.js collapseOverEmpty, as the Skills tree card) */
 .nx-brain.nx-collapsed > :not(.head) { display: none; }
@@ -240,6 +249,10 @@ button.nb-soul-tpl { cursor: pointer; }
 .nb-soul-sp { flex: 1; }
 .nb-soul-modal, .nb-onboard { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--background) 72%, transparent); }
 .nb-soul-modal-box, .nb-onboard-card { width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 64px); overflow: auto; background: var(--card, var(--background)); color: var(--foreground); border: 1px solid var(--primary); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
-.nb-onboard-card { width: min(720px, calc(100vw - 48px)); }
+/* The first-run card docks on the RIGHT of the window, under the top bar, one option per row (OSS-02 Fable must-fix 1): centred and
+   720 px wide it hid Zumi's face at 1366x768 and 1920x1080, and the strip right of her is only ~500 px at 1366 (check:first-run-card-clear). */
+.nb-onboard { justify-content: flex-end; align-items: flex-start; padding: 58px 16px 16px; }
+.nb-onboard-card { width: min(440px, calc(100vw - 48px)); max-height: calc(100vh - 74px); }
+.nb-onboard-tpls { grid-template-columns: minmax(0, 1fr); }
 .nb-onboard-top { display: flex; align-items: center; gap: 8px; }
 .nb-onboard-h { margin: 0; font-size: 16px; color: var(--primary); letter-spacing: .03em; }

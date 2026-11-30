@@ -13,6 +13,10 @@
 //!   model wait, the hands call in flight and the helper process within one `cancel::SLICE`.
 //! * `ask_confirm` / `agent.confirm` are the one-shot yes/no seam for a native confirm (R5 asks it; nothing in the loop does
 //!   yet). An unanswered, cancelled or second answer is a "no", never a "yes".
+//! * L4: a run that asked (`ask.user`) ends `needs_you`; its row's reason is the card id. `resume` is the next-run resolver: the
+//!   card store's answer (host only: the sidecar's `run` resolver through the host, never a page rpc) is recorded once in the
+//!   chain file and starts the chain's next run, or waits for the running task to end (one answer may wait at a time).
+use crate::ask_user::{Chain, ChainStore};
 use crate::cancel::Cancel;
 use crate::loop_run::{Outcome, StopReason};
 use crate::types::unix_ms;
@@ -26,6 +30,14 @@ use std::time::{Duration, Instant};
 pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 /// One task: (run id, sentence, cancel token, event sink) -> how it ended. The host builds the real one from `agent_wiring`.
 pub type TaskFn = Arc<dyn Fn(&str, &str, Cancel, &mut dyn FnMut(Value)) -> Result<Outcome, String> + Send + Sync>;
+/// L4: the next run of a chain that asked: (run id, the chain with its answers, cancel token, event sink) -> how it ended.
+pub type ResumeFn = Arc<dyn Fn(&str, &Chain, Cancel, &mut dyn FnMut(Value)) -> Result<Outcome, String> + Send + Sync>;
+
+/// What one run does: a sentence typed in the chat, or the next run of a chain the person answered.
+enum Job {
+    Sentence(String),
+    Resume(Chain),
+}
 
 pub const MAX_SENTENCE_CHARS: usize = 500;
 /// Rows `agent.status` returns.
@@ -64,6 +76,8 @@ struct State {
     active: Option<Active>,
     pending: Option<Pending>,
     last_ms: u64,
+    /// L4: an answered chain waiting for the running task to end.
+    queued: Option<Chain>,
 }
 
 struct Shared {
@@ -72,6 +86,7 @@ struct Shared {
     data_dir: PathBuf,
     emit: Emit,
     task: TaskFn,
+    resume: Option<ResumeFn>,
     state: Mutex<State>,
 }
 
@@ -114,7 +129,12 @@ impl Runs {
 
     /// `new`, with the keep-awake the host shares between the runs and the routines.
     pub fn new_with(data_dir: &Path, emit: Emit, task: TaskFn, keep_awake: zumi_audit::keepawake::KeepAwake) -> Runs {
-        Runs { shared: Arc::new(Shared { keep_awake, data_dir: data_dir.to_path_buf(), emit, task, state: Mutex::new(State::default()) }) }
+        Runs::new_full(data_dir, emit, task, None, keep_awake)
+    }
+
+    /// `new_with`, plus L4's next run of a chain that asked (None: an answer resumes nothing, `no_resume`).
+    pub fn new_full(data_dir: &Path, emit: Emit, task: TaskFn, resume: Option<ResumeFn>, keep_awake: zumi_audit::keepawake::KeepAwake) -> Runs {
+        Runs { shared: Arc::new(Shared { keep_awake, data_dir: data_dir.to_path_buf(), emit, task, resume, state: Mutex::new(State::default()) }) }
     }
 
     /// The renderer's `agent.*` call. `Err` only for a name this module does not own; every refusal of a known name is a
@@ -145,27 +165,37 @@ impl Runs {
         if !sentence_ok(&sentence) {
             return err("bad_sentence");
         }
-        let (id, cancel, started_ms) = {
-            let mut st = lock(&self.shared.state);
-            if st.active.is_some() {
-                return err("busy");
-            }
-            let now = unix_ms();
-            let ms = if now > st.last_ms { now } else { st.last_ms + 1 };
-            st.last_ms = ms;
-            let (id, cancel) = (format!("chat-{ms}"), Cancel::new());
-            st.active = Some(Active { id: id.clone(), sentence: sentence.clone(), cancel: cancel.clone(), started_ms: ms, cost_usd: 0.0, steps: 0 });
-            (id, cancel, ms)
-        };
-        let shared = self.shared.clone();
-        let (run_id, run_sentence) = (id.clone(), sentence.clone());
-        let spawned = std::thread::Builder::new().name(format!("zumi-{id}")).spawn(move || run_one(&shared, &run_id, &run_sentence, cancel, started_ms));
-        if let Err(e) = spawned {
-            lock(&self.shared.state).active = None;
-            eprintln!("agent: could not start a thread for {id}: {e}");
-            return err("thread_failed");
+        let mut st = lock(&self.shared.state);
+        if st.active.is_some() {
+            return err("busy");
         }
-        json!({ "ok": true, "id": id })
+        spawn_run(&self.shared, &mut st, Job::Sentence(sentence))
+    }
+
+    /// L4, the next-run resolver (host only: not one of the page's `agent.*` names). The person answered the card `card`
+    /// (`{ option }` or `{ text }`, as the card store recorded it). The answer is recorded once in the chain file and the chain's
+    /// next run starts now, or right after the running task (`queued`). Codes: no_resume, busy, and those of `ChainStore::answer`.
+    pub fn resume(&self, card: &str, answer: &Value) -> Value {
+        if self.shared.resume.is_none() {
+            return err("no_resume");
+        }
+        // Under the state lock: the answer is written only when the run it starts can start or wait, so it is never spent on nothing.
+        let mut st = lock(&self.shared.state);
+        if st.queued.as_ref().is_some_and(|c| c.asks.iter().any(|a| a.card == card)) {
+            return err("already_answered");
+        }
+        if st.active.is_some() && st.queued.is_some() {
+            return err("busy");
+        }
+        let chain = match ChainStore::for_data_dir(&self.shared.data_dir).answer(card, answer) {
+            Ok(c) => c,
+            Err(code) => return err(code),
+        };
+        if st.active.is_some() {
+            st.queued = Some(chain);
+            return json!({ "ok": true, "queued": true });
+        }
+        spawn_run(&self.shared, &mut st, Job::Resume(chain))
     }
 
     fn stop(&self) -> Value {
@@ -259,8 +289,27 @@ impl Runs {
     }
 }
 
+/// Starts one run on a thread of its own; the caller holds the state lock and checked that no run is active.
+fn spawn_run(shared: &Arc<Shared>, st: &mut State, job: Job) -> Value {
+    let now = unix_ms();
+    let ms = if now > st.last_ms { now } else { st.last_ms + 1 };
+    st.last_ms = ms;
+    let (id, cancel) = (format!("chat-{ms}"), Cancel::new());
+    let sentence = job_sentence(&job).to_string();
+    st.active = Some(Active { id: id.clone(), sentence, cancel: cancel.clone(), started_ms: ms, cost_usd: 0.0, steps: 0 });
+    let (thread_shared, run_id) = (shared.clone(), id.clone());
+    let spawned = std::thread::Builder::new().name(format!("zumi-{id}")).spawn(move || run_one(&thread_shared, &run_id, job, cancel, ms));
+    if let Err(e) = spawned {
+        st.active = None;
+        eprintln!("agent: could not start a thread for {id}: {e}");
+        return err("thread_failed");
+    }
+    json!({ "ok": true, "id": id })
+}
+
 /// The thread of one run.
-fn run_one(shared: &Arc<Shared>, id: &str, sentence: &str, cancel: Cancel, started_ms: u64) {
+fn run_one(shared: &Arc<Shared>, id: &str, job: Job, cancel: Cancel, started_ms: u64) {
+    let sentence = job_sentence(&job);
     let emit = shared.emit.clone();
     // R6: the PC stays awake while the task works; the hold is dropped as soon as the task is over (done, error, panic or stop),
     // before the chat is told the run ended.
@@ -281,8 +330,7 @@ fn run_one(shared: &Arc<Shared>, id: &str, sentence: &str, cancel: Cancel, start
             }
             emit(ev);
         };
-        let task = shared.task.clone();
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(id, sentence, cancel, &mut sink)))
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(shared, id, &job, cancel, &mut sink)))
     };
     drop(awake);
     let (status, reason, steps) = match result {
@@ -302,6 +350,33 @@ fn run_one(shared: &Arc<Shared>, id: &str, sentence: &str, cancel: Cancel, start
     let mut st = lock(&shared.state);
     st.active = None;
     st.pending = None;
+    start_queued(shared, &mut st);
+}
+
+fn job_sentence(job: &Job) -> &str {
+    match job {
+        Job::Sentence(s) => s,
+        Job::Resume(c) => &c.sentence,
+    }
+}
+
+/// The task of one job: the host's chat task, or (L4) its next-run task.
+fn run_job(shared: &Shared, id: &str, job: &Job, cancel: Cancel, sink: &mut dyn FnMut(Value)) -> Result<Outcome, String> {
+    match (job, &shared.resume) {
+        (Job::Sentence(s), _) => (shared.task)(id, s, cancel, sink),
+        (Job::Resume(c), Some(resume)) => resume(id, c, cancel, sink),
+        (Job::Resume(_), None) => Err("no_resume".to_string()),
+    }
+}
+
+/// L4: an answer that came while the last run worked starts its chain's next run now (the caller holds the state lock).
+fn start_queued(shared: &Arc<Shared>, st: &mut State) {
+    if let Some(chain) = st.queued.take() {
+        let started = spawn_run(shared, st, Job::Resume(chain));
+        if started["ok"] != true {
+            eprintln!("agent: a waiting answer could not start its run: {started}");
+        }
+    }
 }
 
 /// (status, reason, steps) for an outcome. A stop the user or a cap caused is "stopped"; a failure of the transport or the
@@ -309,6 +384,8 @@ fn run_one(shared: &Arc<Shared>, id: &str, sentence: &str, cancel: Cancel, start
 fn end_of(o: &Outcome) -> (&'static str, Option<String>, u32) {
     match &o.stop {
         StopReason::Done => ("done", None, o.steps),
+        // L4: the row reads "Cần bạn"; the reason is the card the answer goes to.
+        StopReason::NeedsYou(card) => ("needs_you", Some(card.clone()), o.steps),
         StopReason::Transport(..) | StopReason::LedgerFailed(_) | StopReason::LedgerUnreadable(_) => ("error", Some(o.stop.code().to_string()), o.steps),
         // R6: the chat shows the reason line, so the numbers travel with the code (`budget_month: monthly budget 5.00 USD ...`).
         StopReason::BudgetMonth(why) => ("stopped", Some(clip(&format!("budget_month: {why}"), REASON_CHARS)), o.steps),

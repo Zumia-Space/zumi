@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "generated_at": "2026-11-22T16:00:00.000Z",
+  "machines": [
+    { "id": "main", "scanned_at": "2026-11-22T15:59:40.000Z", "count": 5, "reach": { "status": "ok", "checked_at": "2026-11-22T15:59:40.000Z" } },
+    { "id": "spare", "scanned_at": "2026-11-21T09:12:05.000Z", "count": 3, "reach": { "status": "offline", "checked_at": "2026-11-22T15:59:52.000Z", "since": "2026-11-21T23:40:00.000Z", "msg": "ssh timeout after 15 s; last known list kept" } },
+    { "id": "laptop", "scanned_at": null, "count": null, "reach": { "status": "error", "checked_at": "2026-11-22T15:59:55.000Z", "msg": "scan printed invalid JSON" } }
+  ],
+  "skills": [
+    { "name": "tdd", "plain": "Viết bài kiểm tra trước, viết mã sau", "plain_ok": true, "source": "user", "on": ["main", "spare"], "user_only": false, "quarantined": false },
+    { "name": "diagnosing-bugs", "plain": "Tìm đúng nguyên nhân lỗi trước khi sửa", "plain_ok": true, "source": "user", "on": ["main", "spare"], "user_only": false, "quarantined": false },
+    { "name": "to-spec", "plain": "Turn a conversation into a spec.", "plain_ok": false, "source": "user", "on": ["main"], "user_only": true, "quarantined": false },
+    { "name": "superpowers:brainstorming", "plain": "Bàn kỹ ý tưởng trước khi làm", "plain_ok": true, "source": "plugin:superpowers", "on": ["main", "spare"], "user_only": false, "quarantined": false },
+    { "name": "web-unblock", "plain": "Mở trang web chặn máy đọc tự động", "plain_ok": true, "source": "user", "on": ["main"], "user_only": false, "quarantined": true },
+    { "name": "code-review", "plain": "Soát lỗi phần mã vừa đổi", "plain_ok": true, "source": "builtin", "on": [], "user_only": false, "quarantined": false }
+  ],
+  "types": [
+    { "label": "Sửa lỗi", "skills": ["diagnosing-bugs", "tdd"] },
+    { "label": "Viết đặc tả", "skills": ["to-spec", "superpowers:brainstorming"] },
+    { "label": "Soát mã", "skills": ["code-review"] }
+  ]
+}

@@ -62,7 +62,7 @@ const ndc = (c, x, y, z) => new THREE.Vector3(x, y, z).project(c);
   // alpha.12 (owner 01-11): one layout in the HUD's type at every card size. A small card drops rows from the bottom, never shrinks or enlarges text.
   const small = measureHolo(HoloScreen, FLOAT, 165), big = measureHolo(HoloScreen, FLOAT, 400);
   const sTexts = (m) => m.live.map((t) => t.s);
-  ok(sTexts(small).some((t) => t.startsWith('Render the float')) && sTexts(small).includes('STEP 19/37 \u00b7 51% DONE') && sTexts(small).includes('WAITING FOR OWNER') && sTexts(small).some((t) => t.startsWith('Check the')), 'small card (165 px): title, progress, state and step label are all there', sTexts(small));
+  ok(sTexts(small).some((t) => t.startsWith('Render the float')) && sTexts(small).includes('PHASE 19/37 \u00b7 51% DONE') && sTexts(small).includes('WAITING FOR OWNER') && sTexts(small).some((t) => t.startsWith('Check the')), 'small card (165 px): title, progress, state and step label are all there', sTexts(small));
   ok(sTexts(big).filter((t) => t.startsWith('DONE \u00b7')).length === 3, 'big card (400 px): the 3 finished steps fit too', sTexts(big));
   for (const [stepState, word] of [['active', 'WORKING'], ['waiting', 'WAITING FOR OWNER'], ['blocked', 'BLOCKED'], ['todo', 'QUEUED']]) {
     const m = measureHolo(HoloScreen, FLOAT, 165, { ...LEGIBLE_FIXTURE, stepState });

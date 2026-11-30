@@ -18,7 +18,8 @@ const RIG_SRC_HASH = typeof __RIG_SRC_HASH__ === 'string' ? __RIG_SRC_HASH__ : '
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (data) => hex(await crypto.subtle.digest('SHA-256', data));
 
-export async function createTalk({ zumi, engine, catalog, loader, camera, prepareVrm, ui, canned = false }) {
+// localMotion(payload): alpha.19, the video room's seated director on this stage (room/video-seated.js); true when it took the program.
+export async function createTalk({ zumi, engine, catalog, loader, camera, prepareVrm, ui, canned = false, localMotion = null }) {
   const status = await zumi.talk.status();
   if (canned) ui.setCanned(); // demo with recorded answers: say so on screen, never show canned analysis
   const library = await SpeechLibrary.load((f) => fetch(`speech/${f}`).then((r) => r.json()));
@@ -29,7 +30,9 @@ export async function createTalk({ zumi, engine, catalog, loader, camera, prepar
   // T-31-ROOM motion P4/P5b: the agent's [move: ...] tag and the chat's /move command, one route into the room; `compose:` briefs go to the
   // host's composer (rpc talk.composeMotion, Tauri only)
   const compose = zumi.talk.composeMotion ? (brief) => zumi.talk.composeMotion(brief) : null;
-  const motion = stage ? createMotionRoute({ produce: (payload) => stage.motion(payload), compose }) : null;
+  // T-31-DESK alpha.19: a video room seated on this stage takes the program first (its own director, the same decode and gate); else the 3D room.
+  const produce = async (payload) => (localMotion && localMotion(payload)) || (stage ? stage.motion(payload) : false);
+  const motion = stage || localMotion ? createMotionRoute({ produce, compose }) : null;
   speech.warmup(); // T-31 voice P1 live-E2E fix 1: fire-and-forget, gets the AudioContext running ahead of turn 1
   let rigVersion = null;
   let cache = null;

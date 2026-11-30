@@ -19,6 +19,8 @@ export const ASK_ANSWER_VERDICTS = Object.freeze(['approve', 'reject']);
 // A free-text answer / note longer than this is refused (a clear error, never a silent truncation): the board wants a
 // real answer, not a wall of text (T-31 0.2.3 C nit).
 export const ASK_ANSWER_TEXT_MAX = 2000;
+// A caller's own request_id (T-31-DESK D4): lowercase id characters only, short enough for the board's journal.
+const REQUEST_ID_RE = /^[a-z0-9-]{8,64}$/;
 
 /**
  * The `data` of an ask.answer write from the owner's HUD input, or null when nothing was answered.
@@ -102,7 +104,7 @@ export function createAskAnswerer({ relay, ownerAdmin = false, boardStatus = () 
 
   return {
     /**
-     * @param {{ id?: string, rev?: number, choice?: string, verdict?: string, text?: string }} payload
+     * @param {{ id?: string, rev?: number, choice?: string, verdict?: string, text?: string, request_id?: string }} payload
      * @returns {Promise<{ok: boolean, reason?: string}>}
      */
     async answer(payload = {}) {
@@ -111,6 +113,9 @@ export function createAskAnswerer({ relay, ownerAdmin = false, boardStatus = () 
       if (note.length > ASK_ANSWER_TEXT_MAX) return { ok: false, reason: 'text_too_long' }; // clear error, never truncated
       const body = buildAskAnswer(payload.id, payload.rev, payload);
       if (!body) return { ok: false, reason: 'bad_request' };
+      // T-31-DESK D4: an optional caller request_id (the desk's 'desk-<uuid>'), so two writes in one millisecond never share the relay's
+      // Date.now() fallback id (409 request_id_reused). The bridge still prefixes it with zumi-relay-. HUD callers pass none: unchanged.
+      if (typeof payload.request_id === 'string' && REQUEST_ID_RE.test(payload.request_id)) body.request_id = payload.request_id;
       const key = `${body.target_id}@${body.expected_revision}`;
       if (answered.has(key)) return { ok: false, reason: 'already_answered' };
       if (inflight.has(body.target_id)) return { ok: false, reason: 'in_flight' };

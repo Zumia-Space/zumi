@@ -111,8 +111,11 @@ try {
   } else {
     Write-Host "-- node_modules present, skipping npm ci" -ForegroundColor DarkGray
   }
-  Write-Host "-- npm run build:renderer" -ForegroundColor Cyan
-  npm run build:renderer
+  Write-Host "-- npm run build:renderer (flavour $Flavour)" -ForegroundColor Cyan
+  # OSS-02 0.3.9 (gate C7): public = the inert seated stub; official = the real controller or the build fails
+  $prevBuildFlavour = $env:ZUMI_BUILD_FLAVOUR
+  $env:ZUMI_BUILD_FLAVOUR = $Flavour
+  try { npm run build:renderer } finally { $env:ZUMI_BUILD_FLAVOUR = $prevBuildFlavour }
   if ($LASTEXITCODE -ne 0) { throw "build:renderer failed ($LASTEXITCODE)" }
 
   Write-Host "-- prep-ui (assemble tauri/ui + inject shim)" -ForegroundColor Cyan

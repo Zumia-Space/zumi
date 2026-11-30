@@ -21,8 +21,17 @@ const DATA = JSON.parse(fs.readFileSync(new URL('./speech-lines.json', import.me
 
 /** The kinds the scheduler may enqueue (plan section 2). `checkin` is the check-in summary (Fable review item 7; its hours
  *  come from the rhythm core since alpha.12). `watch` is a read-only watcher finding (T-31 alpha.12, watch-rules.mjs). */
-export const KINDS = ['ask', 'step', 'progress', 'morning', 'welcome', 'checkin', 'event', 'idle', 'watch', 'reminder'];
+export const KINDS = ['ask', 'step', 'progress', 'morning', 'welcome', 'checkin', 'event', 'idle', 'watch', 'reminder', 'desk', 'group'];
 // `reminder` (T-31-MAUS A2): a reminder the user set in the form. Its text is the user's own, up to 80 characters after the sanitiser.
+// `desk` (T-31-DESK): a front-desk reply or a new board ask; it speaks desk-feed.mjs speakable() and shows the say.
+// `group` (T-31-DESK speech cut, anh 25-11): the announce line of a release of several held lines ("Có N việc mới.") and its tail
+// ("Còn N việc nữa trên màn hình."); the items themselves are spoken one by one in between (speech-scheduler.mjs emitAskGroup).
+// Caps (anh 25-11 "anh must hear every item"): no 35/30/90/240 cut of meaning any more. A slot or a line over its cap keeps whole sentences
+// (quick-speech.js fitSentences); a long desk line is split into whole-sentence lines by the scheduler, never cut.
+const DESK_MAX = 1000;
+const TITLE_MAX = 120;
+const STEP_MAX = 80;
+const LINE_MAX = 300;
 
 export const LINE_KEYS = Object.freeze(Object.keys(DATA.en));
 export const MOODS = Object.freeze(Object.fromEntries(LINE_KEYS.map((k) => [k, DATA.en[k].mood])));
@@ -38,12 +47,10 @@ function fill(template, vars) {
 }
 
 /** Pick the template key for a kind + payload. Variant rules (plan 3.1): with/without a step, one/many. */
-function chooseKey(table, kind, payload, title, step) {
+function chooseKey(table, kind, payload, title, step, until = '') {
   if (payload.key && table[payload.key]) return payload.key; // idle pool rotation names its template
   switch (kind) {
     case 'ask': {
-      // ask.many names the first title; without a usable title (a code-only title sanitises to '') use the generic line.
-      if (num(payload.n) > 1) return title ? 'ask.many' : 'ask.generic';
       if (title && step) return 'ask.step';
       if (title) return 'ask.plain';
       return 'ask.generic';
@@ -51,10 +58,17 @@ function chooseKey(table, kind, payload, title, step) {
     case 'step': {
       // Fable review item 6: only outcome === 'done' is a finished step. Anything else (a bare edit or a step
       // change) is progress, never the misleading "{step} is done".
-      if (payload.outcome === 'blocked') return 'step.blocked';
+      // J-05 hoi-thu-bao (SPEC-rev2 4.2): only the board's flags reach here (hud-feed.mjs statusLines). A park is "đang chờ {until}", never
+      // "kẹt"; "kẹt" is the board's `stuck` flag only.
+      if (payload.outcome === 'parked') return until ? 'step.parked' : 'step.parked.plain';
+      if (payload.outcome === 'stuck') return 'step.stuck';
       if (payload.outcome !== 'done') return 'progress.one';
       return title && step ? 'step.done' : 'step.done.plain';
     }
+    case 'group':
+      // J-05 speech-frontdesk 5: the away-return collapse, one line for the stale rest.
+      if (payload.stale) return 'ask.stale';
+      return payload.more ? 'ask.more' : 'ask.group';
     case 'progress':
       return num(payload.n) > 1 ? 'progress.many' : 'progress.one';
     case 'morning': {
@@ -93,20 +107,28 @@ function chooseKey(table, kind, payload, title, step) {
  * @param {'en'|'vi'} lang    the talk voice language (plan 1: proactive lines only)
  * @param {{selfWord:string,userWord:string}} [address]  the soul's words for {self}/{user} in the VI lines; absent = the public default
  * @returns {{ speak: string, show: string, key: string, showKey: string, mood: string|null }}
- *   speak = the (possibly no-title) spoken variant; show = the full subtitle text. Both are sanitised and <= 90 chars;
+ *   speak = the (possibly no-title) spoken variant; show = the full subtitle text. Both are sanitised and <= LINE_MAX chars;
  *   under the EN + Vietnamese-text rule (plan F4) they differ: speak is the no-title line, show keeps the title.
  */
 export function renderLine(kind, payload = {}, lang = 'en', address = PUBLIC_ADDRESS) {
   const table = DATA[lang === 'vi' ? 'vi' : 'en'];
   const p = payload || {};
-  // Caps tightened by the Fable review (item 9): a 35-char title and a 30-char step; both are sanitised first.
-  const title = sanitizeSpeech(p.title, 35);
-  const step = sanitizeSpeech(p.step, 30);
+  // No template: the desk's own words, sanitised again (whole sentences); an empty speakable text means subtitle only.
+  if (kind === 'desk') {
+    const speak = sanitizeSpeech(p.text, DESK_MAX);
+    const show = [...String(p.say ?? '').replace(/\s+/g, ' ').trim()].slice(0, DESK_MAX).join('');
+    return { speak, show: show || speak, key: 'desk', showKey: 'desk', mood: (table.desk && table.desk.mood) ?? null };
+  }
+  // The title and the step are spoken whole (anh 25-11: "mobile Zumi app thu nhỏ trên" lost "Android" to the old 35-char cap).
+  const title = sanitizeSpeech(p.title, TITLE_MAX);
+  const step = sanitizeSpeech(p.step, STEP_MAX);
   const version = sanitizeSpeech(p.version, 20);
   // The check-in clock is spoken as a word, never "12:00": sanitizeSpeech strips ':' (its whitelist keeps urls and
   // host:port out of the voice), so the neutral window id maps to a spoken label per language in speech-lines.json.
   const time = ((DATA.checkinTime || {})[lang === 'vi' ? 'vi' : 'en'] || {})[p.time] || '';
-  const key = chooseKey(table, kind, p, title, step);
+  // The park condition is the board's own words (steps[].park.until), spoken whole: a cut condition would change what she waits for.
+  const until = sanitizeSpeech(p.until, 200);
+  const key = chooseKey(table, kind, p, title, step, until);
   const entry = table[key];
   if (!entry) return { speak: '', show: '', key, showKey: key, mood: null };
   // progress.one needs a title + step; an empty payload would otherwise render " moved on to ." .
@@ -114,7 +136,7 @@ export function renderLine(kind, payload = {}, lang = 'en', address = PUBLIC_ADD
 
   const vars = {
     ...addressVars(address),
-    title, step, version, time, name: sanitizeSpeech(p.name, 40), text: sanitizeSpeech(p.text, 80),
+    title, step, until, version, time, name: sanitizeSpeech(p.name, 40), text: sanitizeSpeech(p.text, 80),
     n: String(num(p.n)), u: String(num(p.u)), a: String(num(p.a)), w: String(num(p.w)), c: String(num(p.c)),
   };
 
@@ -122,7 +144,7 @@ export function renderLine(kind, payload = {}, lang = 'en', address = PUBLIC_ADD
   // text in the subtitle, but speak a variant without that text where one exists (ask -> generic, step done -> the
   // no-step line, idle.still -> idle.quiet). If no safe variant exists, speak='' so the scheduler emits a subtitle
   // instead of sending VI text to the EN voice. VI voice language keeps the full line on purpose.
-  const viVar = isVietnamese(title) || isVietnamese(step) || isVietnamese(vars.name) || isVietnamese(vars.text);
+  const viVar = isVietnamese(title) || isVietnamese(step) || isVietnamese(until) || isVietnamese(vars.name) || isVietnamese(vars.text);
   let speakKey = key;
   if (lang !== 'vi' && viVar) {
     if (key.startsWith('ask.')) speakKey = 'ask.generic';
@@ -136,8 +158,8 @@ export function renderLine(kind, payload = {}, lang = 'en', address = PUBLIC_ADD
   const showRaw = fill(entry.text, vars);
   let speakRaw = speakKey === key ? showRaw : fill(speakEntry.text, vars);
   if (lang !== 'vi' && isVietnamese(speakRaw)) speakRaw = '';
-  // Every line goes through the 90-char speech cap (plan 3.3). An empty speak means "subtitle only".
-  const show = sanitizeSpeech(showRaw, 90);
-  const speak = sanitizeSpeech(speakRaw, 90);
+  // Every line goes through the sanitiser and a whole-sentence cap (LINE_MAX). An empty speak means "subtitle only".
+  const show = sanitizeSpeech(showRaw, LINE_MAX);
+  const speak = sanitizeSpeech(speakRaw, LINE_MAX);
   return { speak, show, key: speakKey, showKey: key, mood: entry.mood ?? null };
 }

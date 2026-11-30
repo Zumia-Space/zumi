@@ -7,7 +7,7 @@
   "identity": [0, 60],
   "pivot": [960, 236.7],
   "packagedDir": "rooms-video",
-  "default": "beach-cabin",
+  "default": "cozy-study",
   "chair": { "file": "chair-talk.png", "x": 555, "y": 435, "sha256": "8dedd74552d2362ff8c8bd8b43f2513baa6ad5ad2e62659a4a453bfe24f82b1e" },
   "rooms": [
     { "id": "cozy-study", "label": "Cozy study", "file": "01-cozy-study.mp4", "bytes": 3773697, "sha256": "a72863ba002224e834aee84685d083a16bdb18d7fdfcfb563d36c0f1a44d13c8", "seconds": 6.08, "framing": { "scale": 1.05, "offsetX": 0, "offsetY": -42 }, "status": "ok" },

@@ -68,7 +68,22 @@ export const OFFICIAL_ROOM_V2 = Object.freeze({
     'B-talk-plate.png': '1d48a5e0608e9b953a92a0aa9b7e47d5ec8bdc15ee8057449d8300b708b3953d',
     'B-work-plate.png': 'a696e603b97735e927659063b3e565ce84b2371c74368261587c6a23efec8bf6',
   }),
+  // OSS-02 0.3.9: the Cozy study base room (resources-pinned/room-cozy), the official installer's one default room. Night City's
+  // talk numbers and occluders (same occluders.glb bytes), the Cozy still as plate. Pinned the same way, by its room.json sha.
+  '795206bc0b3fcb1992cf42d998d33044ba2842b6619cce15423bdc64462d13cc': Object.freeze({
+    'room.json': '795206bc0b3fcb1992cf42d998d33044ba2842b6619cce15423bdc64462d13cc',
+    'occluders.glb': '271630a668863e2812dc4310e6c473257cd13981376b965ab74840e4622188ea',
+    'cozy-talk-plate.png': '75889c6d20d130eb77d5f993b58432e915b4f98a03c2678e1bdb4c63e82f6d11',
+  }),
 });
+/** The room.json sha256 of the Cozy study base (OFFICIAL_ROOM_V2 above). */
+export const COZY_BASE_SHA = '795206bc0b3fcb1992cf42d998d33044ba2842b6619cce15423bdc64462d13cc';
+/** Is this the Cozy study base: its staged folder (resources-pinned/room-cozy/room.json) or its official bytes anywhere? Never Night City. */
+export function isCozyBaseJson(jsonPath) {
+  if (typeof jsonPath !== 'string' || !jsonPath) return false;
+  if (path.basename(path.dirname(path.resolve(jsonPath))) === 'room-cozy') return true;
+  try { return sha256Of(jsonPath) === COZY_BASE_SHA; } catch { return false; }
+}
 /** The model and every plate room.json names. */
 function referencedAssets(json) {
   const assets = new Set();

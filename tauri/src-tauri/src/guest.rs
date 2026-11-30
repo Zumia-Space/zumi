@@ -777,11 +777,15 @@ pub async fn guest_bounds(
     let Some(webview) = guest.webview else {
         return Ok(()); // open in flight (guard not yet confirmed): nothing to place yet
     };
-    let rect = Rect {
-        position: Position::Logical(LogicalPosition::new(x, y)),
-        size: Size::Logical(LogicalSize::new(width, height)),
-    };
-    webview.set_bounds(rect).map_err(|e| format!("guest_set_bounds:{e}"))?;
+    // T-31-A15 P3: a hidden guest keeps the size it had; only a guest being shown is placed, and it is placed BEFORE it shows, so it never
+    // appears at a stale size (a hidden tab measures 0x0 and must not reach the guest page as its window size).
+    if visible {
+        let rect = Rect {
+            position: Position::Logical(LogicalPosition::new(x, y)),
+            size: Size::Logical(LogicalSize::new(width, height)),
+        };
+        webview.set_bounds(rect).map_err(|e| format!("guest_set_bounds:{e}"))?;
+    }
     let result = if visible { webview.show() } else { webview.hide() };
     result.map_err(|e| format!("guest_visibility:{e}"))?;
     if registry.note_visible(id, visible) {

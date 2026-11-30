@@ -33,6 +33,10 @@ pub enum StopReason {
     BudgetMonth(String),
     /// R6: the budget file or the month's ledger could not be read, so the cap cannot be enforced and nothing is spent.
     BudgetUnreadable(String),
+    /// L4: the model asked the person (`ask.user`): the card with this id waits for the answer, which starts the next run.
+    NeedsYou(String),
+    /// L4: the chain already asked `ask_user::MAX_ASKS` times; the next ask was refused and the task ends.
+    AskLimit,
 }
 
 impl StopReason {
@@ -49,6 +53,8 @@ impl StopReason {
             StopReason::LedgerUnreadable(_) => "ledger_unreadable",
             StopReason::BudgetMonth(_) => "budget_month",
             StopReason::BudgetUnreadable(_) => "budget_unreadable",
+            StopReason::NeedsYou(_) => "needs_you",
+            StopReason::AskLimit => "ask_limit",
         }
     }
 }
@@ -71,6 +77,10 @@ pub trait ToolDoor {
     /// Called after each model turn with what the model said (its text, possibly empty): the audit records it, so what the
     /// model wrote can be read next to the calls it made. Not an action: a failure to record it stops nothing.
     fn model_text(&mut self, _step: u32, _text: &str) {}
+    /// L4: after each call, whether that call ends the run (`ask.user`: `needs_you`, or `ask_limit`). Taken once.
+    fn take_stop(&mut self) -> Option<StopReason> {
+        None
+    }
 }
 
 /// Transport failure codes that mean no provider call was made (the sidecar refused first, or the mock has no turn left):
@@ -238,12 +248,17 @@ pub fn run(
                 cancel.set("killed");
                 break 'run StopReason::Killed;
             }
+            // L4: an ask ends the run here: no later call of the batch and no further model turn.
+            if let Some(stop) = door.take_stop() {
+                break 'run stop;
+            }
         }
     };
     let detail = match &stop {
         StopReason::Cancelled(r) => r.clone(),
         StopReason::Transport(c, d) => format!("{c}: {d}"),
         StopReason::LedgerFailed(e) | StopReason::LedgerUnreadable(e) | StopReason::BudgetMonth(e) | StopReason::BudgetUnreadable(e) => e.clone(),
+        StopReason::NeedsYou(card) => card.clone(),
         _ => String::new(),
     };
     sink(Event::Stopped { reason: stop.code().to_string(), steps, detail });

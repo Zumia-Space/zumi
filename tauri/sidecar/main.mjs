@@ -38,6 +38,11 @@ import { createImportRpc, detectProfileForHost } from './profile-import.mjs';
 import { createAiCore } from './ai-core.mjs';
 import { createChatHost } from './chat-host.mjs';
 import { createMemoryNotes } from './memory-notes.mjs';
+import { createTidy } from './memory-tidy.mjs';
+import { createCards } from './cards.mjs';
+import { createRunAsks } from './run-asks.mjs';
+import { createQuietJobs } from './quiet-jobs.mjs';
+import { budgetLeft } from './budget-month.mjs';
 import { createSpeechHost } from './speech-host.mjs';
 import { createAgentCore } from '../../src/main/agent-core.mjs';
 import { createVoiceHost } from './voice-host.mjs';
@@ -49,13 +54,16 @@ import { createHostCalls } from './host-calls.mjs';
 import { linkList, linkVerdict } from './links.mjs';
 import { createSelfTestHost, parseSelfTestArgs } from './selftest-host.mjs';
 import { createShotsFixtures } from './shots-fixtures.mjs';
-import { adoptDefaultOnBoot, createRestoreDefault } from './default-model-boot.mjs';
-import { providerFetch, guardedFetch, PROVIDER_ORIGINS, cloudFetch, mirrorFetch, jevFetch, ttsFetch, marketFetch, selfTestFetch, isSelfTestRun } from './egress.mjs';
+import { adoptDefaultOnBoot, createRestoreDefault, migrateOutfitOnBoot } from './default-model-boot.mjs';
+import { providerFetch, guardedFetch, PROVIDER_ORIGINS, cloudFetch, mirrorFetch, jevFetch, ttsFetch, marketFetch, selfTestFetch, isSelfTestRun, bridgeSkillsFetch } from './egress.mjs';
+import { createAgentSkills } from '../../src/main/agent-skills.mjs';
 import { createMarketHost } from './market-host.mjs';
 import { withBoardTab } from './board-tab.mjs';
 import { roomEvHandlers } from './room-ev.mjs';
 import { STORE_KEYS, storeSource } from './market-keys.mjs';
 import { createContentHost } from './content-host.mjs';
+import { createAccHost } from './acc-host.mjs';
+import { ownerValue } from '../../src/main/owner-values.js';
 import { readOwnerVoiceFlag, voiceProviderPrefs } from '../../src/main/tts-select.js';
 import { phoneAiAndRedact } from './phone-extras.mjs';
 import {
@@ -292,6 +300,7 @@ function buildHandlers(ctx) {
     shotsProvider: ctx.measureStub ? ctx.measureStub.providerId : ctx.shotsFixtures ? 'openrouter' : null,
   });
   ai.pin();
+  ai.autoPickGo(); // L0: owner build, chat otherwise off, OpenCode CLI login present -> Go
   ai.migrateOpencodeModels();
   // Step 6 (network half): the one egress seam. The provider set is derived in egress.mjs; cloud/Jev/mirror exist only
   // when the resolved flavour sets them. The global fetch is handed to the guard HERE, nowhere else (GATE-4).
@@ -356,13 +365,30 @@ function buildHandlers(ctx) {
     say: (kind, payload) => (speech ? speech.scheduler.enqueue(kind, payload) : { action: 'drop', reason: 'not_ready' }),
     relay: ctx.flavour.values.ownerAdmin === true ? (op, body) => boardHost.liveBoard.relay(op, body) : null,
     ownerBuild: ctx.flavour.values.ownerAdmin === true,
+    // T-31-DESK P4: the desk's writes are refused before any network call unless the live board is signed in and unlocked; after a write it
+    // asks the reader chat already owns for a forced read; a bubble or board-lost change reaches the page as desk:change (a count only).
+    boardStatus: () => boardHost.liveBoard.status(),
+    deskRead: (o) => chatHost.boardReader.getState(o),
+    onDeskChange: (e) => ctx.emit('desk:change', e),
     log: (m) => process.stderr.write(`[sidecar] ${m}
 `),
   });
   // launch-scope memory: the user's notes in <dataDir>/memory/memory.db (the crate's schema). memory.* rpcs below; recall in talk.turn.
   const memory = createMemoryNotes({ dataDir: ctx.dataDir, now: ctx.now, log: (m) => process.stderr.write(`[sidecar] ${m}\n`) });
+  // alpha.16 L2: the nightly memory tidy-up (memory-tidy.mjs). Its one model call goes through the chat's own provider path (chatHost.backgroundCall:
+  // no tools, ledger kind 'tidy'), only on the person's own provider with the month's budget not reached; otherwise exact duplicates only.
+  // tidyEnv: the host's facts for quiet-jobs.mjs and for "Dọn ngay" (memory.tidy.run).
+  // alpha.16 L3: the "Cần bạn" cards (cards.mjs). Host code raises them (the tidy-up's contradiction first); the page lists and answers them
+  // (cards.* rpcs, no cards.open) and hears of a change through cards:change (a count only).
+  const cards = createCards({ dataDir: ctx.dataDir, now: ctx.now, onChange: (e) => ctx.emit('cards:change', e), log: (m) => process.stderr.write(`[sidecar] ${m}\n`) });
+  // alpha.16 L4: the agent door. The Rust loop's ask.user raises a run card (__host.cardsAsk); the answer goes back to the host, which starts the next run.
+  agent.attachCards(cards); // T-31-DESK P4 (owner build): board asks become cards; a card's tap is committed to the board by the desk
+  const runAsks = createRunAsks({ cards, hostCall: (m, p) => (ctx.hostCalls ? ctx.hostCalls.call(m, p) : Promise.reject(new Error('no_host'))), log: (m) => process.stderr.write(`[sidecar] ${m}\n`) });
+  const tidy = createTidy({ store: memory, dataDir: ctx.dataDir, now: ctx.now, cards, lang: () => uiLangOf(settings().uiLang), callModel: (messages, o) => chatHost.backgroundCall(messages, o), log: (m) => process.stderr.write(`[sidecar] ${m}\n`) });
+  const tidyEnv = () => ({ ownProvider: chatHost.ownProvider(), budgetOk: budgetLeft(ctx.dataDir, { now: ctx.now }), ...chatHost.activity() });
+  const tidyRpc = tidy.rpc(tidyEnv);
   chatHost = createChatHost({
-    getSoul: () => agent.getSoul(), onReplyOk: () => agent.onChat(), appVersion: ctx.version, memory,
+    getSoul: () => agent.getSoul(), onReplyOk: () => agent.onChat(), appVersion: ctx.version, memory, tidy, cards,
     dataDir: ctx.dataDir, settings, saveSettings: (patch) => saveSettings(ctx.dataDir, patch), ai, secretStores: ctx.secretStores,
     safeStorage: ctx.safeStorage, flavour: ctx.flavour, emit: ctx.emit, aiCore, log: egressLog,
     liveBoard: boardHost.liveBoard,
@@ -456,6 +482,7 @@ function buildHandlers(ctx) {
   speech = createSpeechHost({
     settings, saveSettings: (patch) => saveSettings(ctx.dataDir, patch), signals, agent,
     emit: ctx.emit, version: ctx.version, now: ctx.now,
+    desk: ctx.flavour.values.ownerAdmin === true, // T-31-DESK: the owner build's desk speaks board asks
     log: (m) => process.stderr.write(`[sidecar] ${m}
 `),
   });
@@ -470,6 +497,7 @@ function buildHandlers(ctx) {
     dataDir: ctx.dataDir, settings, saveSettings: (patch) => saveSettings(ctx.dataDir, patch),
     secretStores: ctx.secretStores, flavour: ctx.flavour, ttsFetchFor: (id) => ttsFetch(baseFetch, id, egressLog),
     isLiveSay: (sayId) => Boolean(speech.scheduler && speech.scheduler.isLive(sayId)),
+    liveSayLang: (sayId) => (speech.scheduler ? speech.scheduler.liveLang(sayId) : null),
     takeLiveReply: (turnId) => chatHost.takeLiveReply(turnId),
     // Electron main.js:1845: a --selftest / --demo-fixture run answers TTS from the cloud fixture transport (a tone), never a server.
     cloud: () => (cloudFixtureFor(ctx.selfTest) ? chatHost.cloud : null),
@@ -505,6 +533,9 @@ function buildHandlers(ctx) {
   // registers no content.* name, so every content call answers not_implemented there. The store is <data dir>/content-plan.
   const content = ownerAdmin ? createContentHost({ dataDir: path.join(ctx.dataDir, 'content-plan'), log: (m) => process.stderr.write(`[sidecar] ${m}
 `) }) : null;
+  // ACC-01 T16 the nick-sets panel ("Bo nick"): OWNER FLAVOUR ONLY, like Content. The Studio origin and the key import file are owner values
+  // (owner-values.json; a public build has neither and creates no host). The key is imported and sealed here, at start (acc-host.mjs).
+  const acc = ownerAdmin ? createAccHost({ safeStorage: ctx.safeStorage, dataDir: ctx.dataDir, origin: ownerValue('accStudioOrigin', null), importPath: ownerValue('accKeyImport', null), fetchImpl: baseFetch, log: egressLog }) : null;
   const hud = createHudHost({
     getState: (o) => chatHost.boardReader.getState(o),
     idleSeconds: () => signals.idleSeconds(),
@@ -514,10 +545,11 @@ function buildHandlers(ctx) {
     ownerAdmin,
     open: ownerAdmin ? createHostOpen(ctx.hostCalls.call) : null,
     liveBoard: boardHost.liveBoard,
-    talkActive: () => speech.talkActive(),
+    // T-31-DESK (CONTRACT-DESK 1.1, S3): the owner build reads the board even with talk and the HUD off, so the desk stays current.
+    talkActive: () => ownerAdmin || speech.talkActive(),
     onReaction: (r) => speech.boardReaction(r),
     onWaiting: (n) => speech.setWaitingCount(n),
-    onBoardStatus: (ok) => speech.boardStatus(ok),
+    onBoardStatus: (ok, reason) => { speech.boardStatus(ok); agent.onBoardStatus(ok, reason); },
     onState: (state) => agent.onBoardState(state), watchFeed: () => agent.watchFeed(), // T-31 alpha.12 watcher
     logRefusal, now: ctx.now,
     pollMs: hudPollMs({ flavour: ctx.flavour }),
@@ -529,6 +561,13 @@ function buildHandlers(ctx) {
     hostDir: ctx.hostDir, ownerAdmin, boardReader: chatHost.boardReader, liveBoard: boardHost.liveBoard, baseFetch,
     openHost: createHostOpen(ctx.hostCalls.call), logRefusal,
     log: (m) => process.stderr.write(`[sidecar] ${m}\n`),
+  });
+  // W-42 Skills > Agent: owner flavour only (else not_owner_build); its one write is the relay with the op fixed HERE to feedback.add.
+  const agentSkills = createAgentSkills({
+    ownerBuild: ownerAdmin, boardReader: chatHost.boardReader, liveBoard: boardHost.liveBoard,
+    fetchImpl: bridgeSkillsFetch(baseFetch, () => boardHost.liveBoard.bridgePort(), () => boardHost.liveBoard.bridgeHeaders()),
+    relay: ownerAdmin ? (body) => boardHost.liveBoard.relay('feedback.add', body) : null,
+    log: (m) => process.stderr.write(`[sidecar] [agent-skills] ${m}\n`),
   });
   const handlers = {
     ...speech.handlers,
@@ -564,6 +603,25 @@ function buildHandlers(ctx) {
     'memory.journal': (q) => memory.handlers['memory.journal'](q),
     'memory.undo': (rowId) => memory.handlers['memory.undo'](rowId),
     'memory.exportFile': () => memory.handlers['memory.exportFile'](),
+    // alpha.16 L2, the nightly tidy-up (routes: docs/maus/bots-routes.json)
+    'memory.archived': () => memory.handlers['memory.archived'](),
+    'memory.unarchive': (aid) => memory.handlers['memory.unarchive'](aid),
+    'memory.tidy.status': () => tidyRpc['memory.tidy.status'](),
+    'memory.tidy.set': (patch) => tidyRpc['memory.tidy.set'](patch),
+    'memory.tidy.run': () => tidyRpc['memory.tidy.run'](),
+    'memory.tidy.undo': (run) => tidyRpc['memory.tidy.undo'](run),
+    // alpha.16 L3, the "Cần bạn" cards (routes: docs/maus/bots-routes.json). No cards.open: the page never raises a card.
+    'cards.list': (q) => cards.handlers['cards.list'](q),
+    'cards.answer': (id, answer) => cards.handlers['cards.answer'](id, answer),
+    'cards.snooze': (id, preset) => cards.handlers['cards.snooze'](id, preset),
+    'cards.dismiss': (id) => cards.handlers['cards.dismiss'](id),
+    // T-31-DESK P4, the front desk (routes: docs/maus/bots-routes.json). Owner build only: a public build has no desk, so the list is empty and
+    // an askback is refused. The page names only a desk item's key; the host resolves the task, the ask and the step (CONTRACT-DESK 6, S1).
+    'desk.list': () => (agent.desk ? agent.desk.list() : { ok: true, items: [], board: { ok: true, reason: null } }),
+    'desk.askback': (input) => (agent.desk ? agent.desk.askback(input) : { ok: false, reason: 'not_owner_build' }),
+    // W-42 phase 5, the Skills tab's Agent view: one read, one redo note (owner flavour; every other flavour: not_owner_build).
+    'agentSkills.read': () => agentSkills.read(),
+    'agentSkills.redo': (input) => agentSkills.redo(input),
     // App version + preview flags. `packaged: true` so the renderer hides dev-only chrome, matching
     // an installed Electron build; nothing here is a measurement claim.
     info: () => ({
@@ -658,7 +716,7 @@ function buildHandlers(ctx) {
     'roles.setOn': (role, on) => chatHost.handlers['roles.setOn'](role, on), // roles:setOn, :1191
     'roles.models': () => chatHost.handlers['roles.models'](), // roles:models, :1197
     'ai.setMode': (mode) => ai.setMode(mode), // ai:set-mode, :1020
-    'ai.setProvider': (id) => ai.setProvider(id), // ai:set-provider, :1031
+    'ai.setProvider': (id) => ai.setProviderByHand(id), // ai:set-provider, :1031
     // The shell open belongs to the Rust host: it intercepts these two names, asks the sidecar for the VERDICT
     // (`__host.aiKeyPageVerdict` / `__host.citedUrlVerdict`), re-validates and opens. A call that got here opened nothing.
     'ai.openKeyPage': () => false, // ai:open-key-page, :1056
@@ -720,6 +778,20 @@ function buildHandlers(ctx) {
       '__host.contentComposeVerdict': (id) => {
         const d = content.composeVerdict(id);
         if (d.action !== 'openExternal') logRefusal({ reason: d.reason || 'unknown_channel', origin: d.origin });
+        return d;
+      },
+    } : {}),
+    // ---- ACC-01 T16 nick-sets panel (acc-host.mjs): Tauri only, owner flavour only (the spread is empty in a public build) ----
+    ...(acc ? {
+      'acc.sets': () => acc.handlers['acc.sets'](),
+      'acc.log': (limit) => acc.handlers['acc.log'](limit),
+      'acc.open': (set) => acc.handlers['acc.open'](set),
+      // Rust intercepts acc.openView (lib.rs app_open_target) and asks __host.accViewVerdict; a call that got here opened nothing.
+      'acc.openView': () => false,
+      // Host-only (not in the inventory): the page names a set id, the URL is that set's https view_url from the last R1 answer.
+      '__host.accViewVerdict': (id) => {
+        const d = acc.viewVerdict(id);
+        if (d.action !== 'openExternal') logRefusal({ reason: d.reason || 'acc_no_view', origin: d.origin });
         return d;
       },
     } : {}),
@@ -892,6 +964,8 @@ function buildHandlers(ctx) {
     // T-31-MAUS P3: the Rust agent loop's model call. Host-only like the others; it executes no tool.
     '__host.modelTurn': (req) => chatHost.handlers['__host.modelTurn'](req),
     '__host.modelTurnCancel': (id) => chatHost.handlers['__host.modelTurnCancel'](id),
+    // alpha.16 L4: the Rust agent loop's ask.user raises its card here. Host-only: the page never raises a card.
+    '__host.cardsAsk': (spec) => runAsks.handlers['__host.cardsAsk'](spec),
     '__host.logRefusal': (reason, origin) => {
       logRefusal({ reason: typeof reason === 'string' ? reason : '', origin: typeof origin === 'string' ? origin : undefined });
       return true;
@@ -916,6 +990,8 @@ function buildHandlers(ctx) {
 
   // Called when stdin closes (the host is quitting): stop the scheduler tick and the hosts so nothing lingers.
   if (!isSelfTestRun(ctx.selfTest)) agent.start(); // T-31 alpha.12: the once-a-minute idle sample into the rhythm's active buckets (unref'd timer)
+  // alpha.16 L2: the nightly tidy-up's 5-minute due check (unref'd timer: it never keeps the sidecar alive; no wake, no keep-awake)
+  if (!isSelfTestRun(ctx.selfTest)) createQuietJobs({ dataDir: ctx.dataDir, now: ctx.now, jobs: [tidy.job(tidyEnv)], log: (m) => process.stderr.write(`[sidecar] ${m}\n`) }).start();
   const dispose = () => { clearTimeout(boardRestartTimer); boardRestartTimer = null; hud.dispose(); boardHost.dispose(); speech.dispose(); agent.dispose(); chatHost.dispose(); voice.dispose(); };
 
   return { handlers, dispose, signals, ai, chatHost, speech };
@@ -1030,9 +1106,11 @@ function main(measureStubModule = null) {
   const defaultModelReady = adoptDefaultOnBoot({
     settings: ctx.settings, saveSettings: (patch) => saveSettings(dataDir, patch), listModels: () => handlers.listModels(),
     modelsDir: modelsDir(), testModelPath: ctx.testModelPath, log: (m) => process.stderr.write(`${m}\n`),
-  });
+  }).then(() => (ctx.testModelPath ? 'kept' : migrateOutfitOnBoot({ // T-31-A15 P3: then, once, onto the default outfit (default-pair.mjs)
+    settings: ctx.settings, saveSettings: (patch) => saveSettings(dataDir, patch), modelsDir: modelsDir(), log: (m) => process.stderr.write(`${m}\n`),
+  })));
 
-  const rl = readline.createInterface({ input: process.stdin });
+  const rl =readline.createInterface({ input: process.stdin });
   writeLine(ready(ctx.version)); // handshake first, before any request is answered
   if (process.env.ZUMI_EVENT_FIXTURE === '1') startEventFixture(emit, ctx.library);
 

@@ -87,24 +87,24 @@ if (env0 === undefined) delete process.env.ZUMI_ROOM_V2_DEFAULT_PATH; else proce
   const manifestDir = fresh('m');
   const video = Buffer.from('fake mp4 bytes for the pin');
   const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'assets', 'rooms-video', 'rooms.json'), 'utf8'));
-  const room = manifest.rooms.find((r) => r.id === 'beach-cabin');
+  const room = manifest.rooms.find((r) => r.id === manifest.default); // the start room (beach-cabin until 0.3.9, cozy-study since)
   Object.assign(room, { bytes: video.length, sha256: sha(video) });
   fs.writeFileSync(path.join(manifestDir, 'rooms.json'), JSON.stringify(manifest));
   const d = fresh('d'); const s = settingsAt(d);
-  const packDir = path.join(d, 'packs', 'room.beach-cabin');
+  const packDir = path.join(d, 'packs', `room.${room.id}`);
   const scenes = (videoDir) => createSceneRooms({ manifestPath: path.join(manifestDir, 'rooms.json'), resolveVideoDir: () => videoDir, packVideoDir: (id) => installedPackDir(d, `room.${id}`), settings: s });
   ok(scenes(null).list().rooms.length === 0, 'no build folder, no pack: no video room');
   fs.mkdirSync(packDir, { recursive: true });
   fs.writeFileSync(path.join(packDir, 'zumi-pack.json'), '{}');
   fs.writeFileSync(path.join(packDir, room.file), video);
   const l = scenes(null).list();
-  ok(l.rooms.map((r) => r.id).join() === 'beach-cabin' && l.selected === 'beach-cabin', 'the pack video is listed and is the start room (rooms.json default)', JSON.stringify(l));
-  ok(scenes(null).resolvePath('beach-cabin.mp4') === path.join(packDir, room.file), 'and resolves to the file in the pack');
+  ok(l.rooms.map((r) => r.id).join() === room.id && l.selected === room.id, 'the pack video is listed and is the start room (rooms.json default)', JSON.stringify(l));
+  ok(scenes(null).resolvePath(`${room.id}.mp4`) === path.join(packDir, room.file), 'and resolves to the file in the pack');
   fs.writeFileSync(path.join(packDir, room.file), Buffer.concat([video, Buffer.from('x')]));
   ok(scenes(null).list().rooms.length === 0, 'a pack video that is not the pinned one is not listed');
   fs.writeFileSync(path.join(packDir, room.file), video);
   const own = fresh('own'); fs.writeFileSync(path.join(own, room.file), video);
-  ok(scenes(own).resolvePath('beach-cabin.mp4') === path.join(own, room.file), "the build's own copy wins over the pack (an older install keeps its files)");
+  ok(scenes(own).resolvePath(`${room.id}.mp4`) === path.join(own, room.file), "the build's own copy wins over the pack (an older install keeps its files)");
 }
 // ---------- resolveAsset hands the Rust route the pack video with the pack as its root ----------
 {

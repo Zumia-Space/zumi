@@ -14,10 +14,10 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { DEFAULT_MODELS } = require('../../src/main/default-model.js');
 
-// Owner words (CoS 16-11): "Zumi", and "Zumi cổ điển" (vi) / "Zumi classic" (en) by key, so each UI language says its own
-// (src/renderer/i18n.js; the renderer's modelLabel prefers the key). The first also gets the picker's "(default)" suffix (isDefault).
-const LABEL = { 'zumi-look4': 'Zumi', 'zumi-look3': 'Zumi classic' };
-const LABEL_KEY = { 'zumi-look3': 'model.zumiClassic' };
+// Names come from each pin entry (default-model.js DEFAULT_MODELS: `label` and/or `labelKey`; the renderer's modelLabel prefers the key).
+// The first entry also gets the picker's "(default)" suffix (isDefault).
+// The settings key that records the one-time move onto the default outfit (migrateToDefault), holding that default's id.
+export const MOVED_KEY = 'outfitMovedTo';
 const samePath = (a, b) => path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
 
 /** The pinned defaults present in `modelsDir`, in order. Present = a regular file of exactly the pinned size (the sha256 is checked on pick). */
@@ -43,7 +43,7 @@ export function withDefaultPair(list, { modelsDir, pins = DEFAULT_MODELS }) {
   const user = list.models.find((m) => m && m.id === 'user');
   const active = user && user.path ? present.find((d) => samePath(d.path, user.path)) : null;
   const entries = present.map((d) => ({
-    id: d.id, label: LABEL[d.id] || d.id, ...(LABEL_KEY[d.id] ? { labelKey: LABEL_KEY[d.id] } : {}), source: 'default', file: d.file, bytes: d.bytes, isDefault: d.id === pins[0].id,
+    id: d.id, label: d.label || d.id, ...(d.labelKey ? { labelKey: d.labelKey } : {}), source: 'default', file: d.file, bytes: d.bytes, isDefault: d.id === pins[0].id,
     url: active === d ? user.url : null,
   }));
   return {
@@ -68,4 +68,39 @@ export function pickDefault(id, { modelsDir, saveSettings, pins = DEFAULT_MODELS
   if (sha !== d.sha256) return { error: 'sha_mismatch' };
   saveSettings({ userModelPath: d.path, model: 'user' });
   return true;
+}
+
+// The same outfit at another path (an older install folder, a copied data dir): size first, then the pinned sha256.
+function sameBytes(file, present) {
+  let size;
+  try { size = fs.statSync(file).size; } catch { return null; }
+  const bySize = present.filter((d) => d.bytes === size);
+  if (!bySize.length) return null;
+  let sha;
+  try { sha = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch { return null; }
+  return bySize.find((d) => d.sha256 === sha) || null;
+}
+
+/**
+ * T-31-A15 P3 (owner 22-11): a profile that sits on a bundled outfit which is no longer the default moves onto the default ONCE. The move is
+ * recorded under MOVED_KEY with the default's id, so a later pick of an older outfit holds, and the next new default (one entry in front of
+ * DEFAULT_MODELS) moves such profiles once more. A profile on its own VRM file keeps it (only the record is written, so a later pick of an
+ * outfit is never undone); an empty profile is left to the first-run adoption. The default is re-hashed before any write (pickDefault).
+ * Only a default that asks for it (`movesProfiles: true` on its DEFAULT_MODELS entry) moves anyone: until the new one-piece outfit lands with
+ * the flag, nobody is moved and no record is written (T-31-A16-INT, 24-11: the owner keeps his outfit), so that outfit still moves him once.
+ * @returns {'moved' | 'kept' | 'done-before' | 'off' | { error: 'missing' | 'unreadable' | 'sha_mismatch' }}
+ */
+export function migrateToDefault({ settings, saveSettings, modelsDir, pins = DEFAULT_MODELS }) {
+  const s = (typeof settings === 'function' ? settings() : settings) || {};
+  const target = pins[0];
+  if (!target.movesProfiles) return 'off';
+  if (s[MOVED_KEY] === target.id) return 'done-before';
+  if (!s.userModelPath) return 'kept';
+  const present = presentDefaults(modelsDir, pins);
+  const on = s.model === 'user' ? present.find((d) => samePath(d.path, s.userModelPath)) || sameBytes(s.userModelPath, present) : null;
+  if (!on || on.id === target.id) { saveSettings({ [MOVED_KEY]: target.id }); return 'kept'; }
+  const picked = pickDefault(target.id, { modelsDir, saveSettings, pins });
+  if (picked !== true) return picked; // the default is missing or changed: nothing written, the move waits for the next start
+  saveSettings({ [MOVED_KEY]: target.id });
+  return 'moved';
 }

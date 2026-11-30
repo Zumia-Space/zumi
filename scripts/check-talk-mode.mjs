@@ -14,10 +14,16 @@
 //  13. the Fable line-pool review (19-10): the 10 items — exact new texts, step.done gated on outcome, the
 //      12:00/16:00 check-in clock (once per window per day, Normal+Chatty, `talkCheckins` pref), no variant arrays,
 //      the 35/30 caps, and the one event input convention
+//  14. T-31-DESK (CONTRACT-DESK 4): the `desk` kind and its gates (level, mute, cap, quiet hours, hidden window, away,
+//      typing, P1 gap, hold cap, merge by key and by title, always vi, 240 cap), and the adapter no longer issuing
+//      step-done or progress lines (owner A1)
 //   node scripts/check-talk-mode.mjs   (exit 1 on any failure)
 import fs from 'node:fs';
 import { talkPrefs, setTalkPrefs, migrateTalkLevel, inQuietHours, createSpeechScheduler, lineFromReaction, LEVELS, TALK_LEVELS } from '../src/main/speech-scheduler.mjs';
 import { renderLine, KINDS, LINE_KEYS, MOODS } from '../src/main/speech-lines.mjs';
+import { createRequire } from 'node:module';
+
+const { resolveVoice } = createRequire(import.meta.url)('../src/main/tts-select.js');
 
 let pass = 0, fail = 0;
 const ok = (cond, name, detail = '') => { if (cond) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name} ${detail}`); } };
@@ -113,7 +119,8 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
     for (const [kind, payload] of cases) {
       const h = make({ level });
       const r = h.sched.enqueue(kind, payload);
-      const want = allowed[level].includes(kind) ? 'speak' : 'drop';
+      // J-05 speech-frontdesk (anh 26-11): CoS/lane progress and park/stuck lines are emitted as subtitles, never voiced.
+      const want = !allowed[level].includes(kind) ? 'drop' : (kind === 'step' || kind === 'progress') ? 'subtitle' : 'speak';
       ok(r.action === want, `matrix ${level}: ${kind} -> ${want}`, r);
       if (want === 'drop') ok(r.reason === (level === 'off' ? 'level_off' : 'class_not_allowed'), `matrix ${level}: ${kind} drop reason is ${level === 'off' ? 'level_off' : 'class_not_allowed'}`, r.reason);
     }
@@ -133,12 +140,12 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   }
   {
     const h = make({ level: 'quiet' });
-    ok(h.sched.enqueue('step', step()).action === 'speak', 'gap quiet: the first P2 speaks');
+    ok(h.sched.enqueue('step', step()).action === 'subtitle', 'gap quiet: the first P2 is a subtitle (text-only)');
     h.state.t = T0 + 10 * MIN - 1;
     const r = h.sched.enqueue('step', step());
     ok(r.action === 'drop' && r.reason === 'gap', 'gap quiet: a P2 1 ms before 10 min is dropped', r);
     h.state.t = T0 + 10 * MIN;
-    ok(h.sched.enqueue('step', step()).action === 'speak', 'gap quiet: a P2 at 10 min speaks');
+    ok(h.sched.enqueue('step', step()).action === 'subtitle', 'gap quiet: a P2 at 10 min is a subtitle (text-only)');
   }
   {
     const h = make({ level: 'normal' });
@@ -151,12 +158,12 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   }
   {
     const h = make({ level: 'normal' });
-    ok(h.sched.enqueue('step', step()).action === 'speak', 'gap normal: the first P2 speaks');
+    ok(h.sched.enqueue('step', step()).action === 'subtitle', 'gap normal: the first P2 is a subtitle (text-only)');
     h.state.t = T0 + 3 * MIN - 1;
     const r = h.sched.enqueue('step', step());
     ok(r.action === 'drop' && r.reason === 'gap', 'gap normal: a P2 1 ms before 3 min is dropped', r);
     h.state.t = T0 + 3 * MIN;
-    ok(h.sched.enqueue('step', step()).action === 'speak', 'gap normal: a P2 at 3 min speaks');
+    ok(h.sched.enqueue('step', step()).action === 'subtitle', 'gap normal: a P2 at 3 min is a subtitle (text-only)');
   }
   {
     const h = make({ level: 'chatty' });
@@ -199,9 +206,10 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   h.sched.enqueue('ask', ask('a3', 'Third'));
   ok(h.sched.status().held === 3, 'hold: the same ask key is one queue item (latest revision)', h.sched.status());
   h.state.t = T0 + 10_000; h.sig.idleSec = 3; h.sched.tick();
+  // T-31-DESK speech cut (anh 25-11): a release of several is "N new things", then each item's own line in order (no "the first is" merge).
   const asks = h.emitted.filter((e) => e.kind === 'ask');
-  ok(asks.length === 1 && asks[0].show.includes('New') && !asks[0].show.includes('Old'), 'hold: the latest revision is the one released', asks);
-  ok(asks[0].show.includes('3 things') || asks[0].text.includes('3 things'), 'hold: several released asks merge into one "N things" line', asks[0]);
+  ok(asks.length === 3 && asks[0].show.includes('New') && !asks.some((a) => a.show.includes('Old')), 'hold: the latest revision is the one released', asks);
+  ok(h.emitted[0].kind === 'group' && /3 new things/.test(h.emitted[0].show) && ['New', 'Second', 'Third'].every((w, i) => asks[i].show.includes(w)), 'hold: several released asks are announced ("3 new things") and then each is said, in order', h.emitted.map((e) => e.show));
 
   const cap = make({ level: 'normal', idle: 1, t: T0 });
   for (let i = 0; i < 9; i++) cap.sched.enqueue('ask', ask(`a${i}`, `Task ${i}`));
@@ -403,20 +411,28 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   const viKeys = Object.keys(data.vi).sort();
   ok(JSON.stringify(enKeys) === JSON.stringify(viKeys), 'pool: en/vi key parity', { en: enKeys.length, vi: viKeys.length });
   const EXPECTED_KEYS = [
-    'ask.generic', 'ask.many', 'ask.plain', 'ask.step', 'checkin.none', 'checkin.some', 'event.boardBack',
+    'ask.generic', 'ask.plain', 'ask.step', 'checkin.none', 'checkin.some', 'event.boardBack',
     'event.boardLost', 'event.look', 'event.pat', 'event.poke', 'event.updated', 'idle.quiet', 'idle.still',
-    'morning.none', 'morning.one', 'morning.some', 'progress.many', 'progress.one', 'step.blocked', 'step.done',
+    'morning.none', 'morning.one', 'morning.some', 'progress.many', 'progress.one', 'step.done',
     'step.done.plain', 'welcome.none', 'welcome.some',
     // T-31 alpha.12 (PLAN-ZUMI-WATCH): watcher findings, the W6 check-in variants and the soul-change line.
     'watch.W1', 'watch.W3b', 'watch.W4', 'watch.many', 'watch.generic', 'checkin.review', 'checkin.reviewOnly', 'event.soul',
     // T-31-MAUS A2: a reminder the user set in the form.
     'reminder.say', 'reminder.generic',
+    // T-31-DESK: the desk line (no template: it carries the front desk's own words; the entry pins its mood).
+    'desk',
+    // T-31-DESK speech cut (anh 25-11): a group release is announced and closed, its items are said one by one (ask.many / desk.notes gone).
+    'ask.group', 'ask.more',
+    // J-05 speech-frontdesk (anh 26-11): the away-return collapse line for the stale rest.
+    'ask.stale',
+    // J-05 hoi-thu-bao (SPEC-rev2 4.2): the board's park ("đang chờ {until}", never "kẹt") and stuck flags replace step.blocked.
+    'step.stuck', 'step.parked', 'step.parked.plain',
   ].sort();
   ok(JSON.stringify(enKeys) === JSON.stringify(EXPECTED_KEYS), 'pool: the table is exactly the plan 3.2 key set + check-ins + alpha.12 watch/soul', enKeys);
   ok(JSON.stringify([...LINE_KEYS].sort()) === JSON.stringify(EXPECTED_KEYS), 'pool: LINE_KEYS exposes the same explicit key set');
-  ok(KINDS.join(',') === 'ask,step,progress,morning,welcome,checkin,event,idle,watch,reminder', 'pool: KINDS is the scheduler vocabulary (+ watch alpha.12, + reminder A2)', KINDS);
+  ok(KINDS.join(',') === 'ask,step,progress,morning,welcome,checkin,event,idle,watch,reminder,desk,group', 'pool: KINDS is the scheduler vocabulary (+ watch alpha.12, + reminder A2, + desk T-31-DESK, + group speech cut)', KINDS);
   ok(linePoolShape(data.en) && linePoolShape(data.vi), 'pool: every entry has a plain string text and a valid mood');
-  ok(MOODS['event.look'] === 'greet' && MOODS['step.blocked'] === 'think' && MOODS['ask.step'] === 'point-screen' && MOODS['checkin.some'] === 'greet', 'pool: moods are pinned to the plan (not just self-compared)', MOODS);
+  ok(MOODS['event.look'] === 'greet' && MOODS['step.stuck'] === 'think' && MOODS['step.parked'] === 'think' && MOODS['ask.step'] === 'point-screen' && MOODS['checkin.some'] === 'greet', 'pool: moods are pinned to the plan (not just self-compared)', MOODS);
   const emptyProgress = renderLine('progress', {}, 'en');
   ok(emptyProgress.speak === '' && emptyProgress.show === '', 'pool: an empty progress payload renders nothing (never " moved on to .")', emptyProgress);
   const codeOnlyMany = renderLine('ask', { n: 2, title: 'T-31' }, 'en');
@@ -428,10 +444,13 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
     ['ask.step', 'ask', { title: WORST_TITLE, step: WORST_STEP }],
     ['ask.plain', 'ask', { title: WORST_TITLE }],
     ['ask.generic', 'ask', {}],
-    ['ask.many', 'ask', { n: 3, title: WORST_TITLE }],
+    ['ask.group', 'group', { n: 3 }],
+    ['ask.more', 'group', { n: 2, more: true }],
     ['step.done', 'step', { title: WORST_TITLE, step: WORST_STEP, outcome: 'done' }],
     ['step.done.plain', 'step', { title: WORST_TITLE, outcome: 'done' }],
-    ['step.blocked', 'step', { title: WORST_TITLE, step: WORST_STEP, outcome: 'blocked' }],
+    ['step.stuck', 'step', { title: WORST_TITLE, step: WORST_STEP, outcome: 'stuck' }],
+    ['step.parked', 'step', { title: WORST_TITLE, until: 'U'.repeat(20), outcome: 'parked' }],
+    ['step.parked.plain', 'step', { title: WORST_TITLE, outcome: 'parked' }],
     ['progress.one', 'progress', { title: WORST_TITLE, step: WORST_STEP }],
     ['progress.many', 'progress', { n: 3 }],
     ['morning.some', 'morning', { n: 3 }],
@@ -455,12 +474,12 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
     for (const lang of ['en', 'vi']) {
       const line = renderLine(kind, payload, lang);
       ok(line.key === key, `pool ${lang}: ${kind} picks ${key}`, line.key);
-      ok(line.speak.length > 0 && line.show.length > 0 && line.speak.length <= 90 && line.show.length <= 90, `pool ${lang}: ${key} is non-empty and <= 90 chars`, { speak: line.speak.length, show: line.show.length });
+      // T-31-DESK speech cut: the line cap is 300 and whole sentences (no 35/30/90 cut of meaning).
+      ok(line.speak.length > 0 && line.show.length > 0 && line.speak.length <= 300 && line.show.length <= 300 && /[.!?]$/.test(line.speak), `pool ${lang}: ${key} is non-empty, <= 300 chars and ends a sentence`, { speak: line.speak.length, show: line.show.length });
       if (payload.title && payload.step) {
-        // Under the Fable caps (35/30) every EN template fits both vars; the long VI ask.step / step.blocked
-        // cannot (no fillFitted any more), so only EN is required to keep the step; both must keep the title.
-        ok(line.show.includes(WORST_TITLE.slice(0, 4)), `pool ${lang}: ${key} keeps the title inside 90 chars`, line.show);
-        if (lang === 'en') ok(line.show.includes(WORST_STEP.slice(0, 4)), `pool ${lang}: ${key} keeps title + step inside 90 chars`, line.show);
+        // The title and the step are spoken whole now (anh 25-11), in both languages.
+        ok(line.show.includes(WORST_TITLE), `pool ${lang}: ${key} keeps the whole title`, line.show);
+        ok(line.show.includes(WORST_STEP), `pool ${lang}: ${key} keeps the whole step`, line.show);
       }
       ok(!/[{}]/.test(line.speak) && !/[{}]/.test(line.show), `pool ${lang}: ${key} has no leftover template brace`, line);
       ok(!/[:/\\]/.test(line.speak), `pool ${lang}: ${key} speak has no colon/slash/backslash`, line.speak);
@@ -479,7 +498,7 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   ok(f4Step.key === 'step.done.plain' && !VI_TEXT.test(f4Step.speak) && f4Step.show.includes('Bước một'), 'pool (F4): a Vietnamese step -> the no-step spoken variant', f4Step);
   const f4Idle = renderLine('idle', { key: 'idle.still', title: 'Việc nhà', step: 'Bước một' }, 'en');
   ok(f4Idle.key === 'idle.quiet' && !VI_TEXT.test(f4Idle.speak), 'pool (F4): a Vietnamese idle.still -> idle.quiet', f4Idle);
-  const f4NoVariant = renderLine('step', { title: 'Task', step: 'Bước một', outcome: 'blocked' }, 'en');
+  const f4NoVariant = renderLine('step', { title: 'Task', step: 'Bước một', outcome: 'stuck' }, 'en');
   ok(f4NoVariant.speak === '' && f4NoVariant.show.includes('Bước một'), 'pool (F4): no safe variant -> subtitle only, never VI text to the EN voice', f4NoVariant);
   const f4ViTitle = renderLine('step', { title: 'Việc nhà', step: 'Bước một', outcome: 'done' }, 'en');
   ok(f4ViTitle.speak === '' && f4ViTitle.show.includes('Việc nhà'), 'pool (F4): a VI title with no no-title step line stays a subtitle', f4ViTitle);
@@ -487,9 +506,9 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   ok(vi.key === 'ask.step' && vi.speak.includes('Việc nhà') && vi.speak.includes('Bước một'), 'pool: the VI voice keeps the full title/step line', vi);
 
   // ---------- 12b. the Fable line-pool review (19-10): items 1-10 ----------
-  // Item 1: ask.many EN.
-  const it1 = renderLine('ask', { n: 3, title: 'Task' }, 'en');
-  ok(it1.speak === '3 things need your answer. The first is Task.', 'item 1: ask.many EN text', it1.speak);
+  // Item 1 (was ask.many, gone with the speech-cut fix): the group announce and tail, EN and VI.
+  const it1 = renderLine('group', { n: 3 }, 'en');
+  ok(it1.speak === '3 new things.' && renderLine('group', { n: 3 }, 'vi').speak === 'Có 3 việc mới.' && renderLine('group', { n: 2, more: true }, 'vi').speak === 'Còn 2 việc nữa trên màn hình.', 'item 1: the group lines (ask.group / ask.more) EN + VI text', it1.speak);
   // Item 2: ask.step VI.
   const it2 = renderLine('ask', { title: 'Task', step: 'Step' }, 'vi', { selfWord: 'em', userWord: 'anh' });
   ok(it2.key === 'ask.step' && it2.speak === 'Anh ơi, việc Task cần anh trả lời ở bước Step.', 'item 2: ask.step VI text', it2.speak);
@@ -530,9 +549,9 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   const linesSrc = fs.readFileSync(new URL('../src/main/speech-lines.mjs', import.meta.url), 'utf8');
   ok(!/fillFitted|shrinkVar|textOf/.test(linesSrc), 'item 8-9: fillFitted / shrinkVar / textOf are deleted from speech-lines.mjs');
   const capTitle = renderLine('ask', { title: 'T'.repeat(50) }, 'en');
-  ok(capTitle.show === `${'T'.repeat(35)} is waiting for your answer.`, 'item 9: the title is capped at 35 chars', capTitle.show);
+  ok(capTitle.show === `${'T'.repeat(50)} is waiting for your answer.`, 'item 9 (speech cut 25-11): a 50-char title is spoken whole, no 35 cap', capTitle.show);
   const capStep = renderLine('progress', { title: 'Task', step: 'S'.repeat(50) }, 'en');
-  ok(capStep.show.includes('S'.repeat(30)) && !capStep.show.includes('S'.repeat(31)), 'item 9: the step is capped at 30 chars', capStep.show);
+  ok(capStep.show.includes('S'.repeat(50)), 'item 9 (speech cut 25-11): a 50-char step is spoken whole, no 30 cap', capStep.show);
   // Item 10: one input convention only, kind='event' + payload.event='boardLost'.
   const it10a = renderLine('event', { event: 'boardLost' }, 'en');
   ok(it10a.key === 'event.boardLost' && it10a.speak.includes('board'), 'item 10: kind=event + payload.event=boardLost is the one convention', it10a);
@@ -603,13 +622,20 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   const r = (o) => ({ source: 'updates', state: '', title: 'Avatar', step: 'Rig', doneStep: '', stepChanged: false, batchCount: 1, askKey: null, ...o });
   const a = lineFromReaction(r({ source: 'waiting', state: 'waiting', askKey: 'ask:7', step: 'Pick a level' }));
   ok(a && a.kind === 'ask' && a.payload.key === 'ask:7' && a.payload.title === 'Avatar' && a.payload.step === 'Pick a level', 'adapter: a waiting ask -> ask {key, title, step}', a);
+  // T-31-DESK (owner A1, 23-11): the per-step "done" voice is dropped, and so are progress lines.
   const d = lineFromReaction(r({ state: 'done', doneStep: 'Rig', step: 'Skin' }));
-  ok(d && d.kind === 'step' && d.payload.outcome === 'done' && d.payload.step === 'Rig', 'adapter: a finished step -> step(done) with the PREVIOUS step label', d);
+  ok(d === null, 'adapter (A1): a finished step maps to nothing (no step-done line, spoken or shown)', d);
+  const dc = lineFromReaction(r({ state: 'done', doneStep: 'Rig', step: 'Skin', stepChanged: true }));
+  ok(dc === null, 'adapter (A1): a finished step that also changed step maps to nothing', dc);
+  // J-05 hoi-thu-bao (SPEC-rev2 4.2): a reaction fires on any row write, so a blocked state is no line; statusLines speaks park/stuck once.
   const b = lineFromReaction(r({ state: 'blocked', step: 'Skin' }));
-  ok(b && b.kind === 'step' && b.payload.outcome === 'blocked' && b.payload.step === 'Skin', 'adapter: blocked -> step(blocked)', b);
+  ok(b === null, 'adapter: a blocked reaction maps to nothing (status lines come from the board flags, once per transition)', b);
   const p1 = lineFromReaction(r({ stepChanged: true }));
   const pn = lineFromReaction(r({ stepChanged: true, batchCount: 3 }));
-  ok(p1 && p1.kind === 'progress' && p1.payload.title === 'Avatar' && pn && pn.payload.n === 3 && !('title' in pn.payload), 'adapter: a step change -> progress; a batch of several -> {n}', { p1, pn });
+  ok(p1 === null && pn === null, 'adapter (A1): a step change, one or a batch, maps to nothing (no progress line)', { p1, pn });
+  const wd = lineFromReaction(r({ source: 'waiting', state: 'waiting', askKey: 'ask:7', step: 'Pick a level' }), { desk: true });
+  ok(wd === null, 'adapter (desk): with the desk on, a waiting ask gives way to the desk line (one ask, announced once)', wd);
+  ok(lineFromReaction(r({ state: 'blocked', step: 'Skin' }), { desk: true }) === null, 'adapter (desk): blocked maps to nothing with the desk on too');
   ok(lineFromReaction(r({})) === null && lineFromReaction(null) === null && lineFromReaction('x') === null, 'adapter: plain activity with no step change maps to nothing (the old "has an update" line is gone)');
 
   // every P5 event has a line in both languages, and the whole path (event -> emitted text) works at Normal, not Quiet
@@ -684,6 +710,145 @@ const step = (title = 'Task', s = 'Step', outcome = 'done') => ({ title, step: s
   // A reminder does not open the gap for nothing: the next chatter line still waits for its own gap after it.
   const after = make({ level: 'normal' }); after.sched.enqueue('reminder', { text }); const next = after.sched.enqueue('event', { event: 'pat' });
   ok(next.action === 'drop' && next.reason === 'gap', 'A2: ordinary chatter right after a reminder waits out the gap (it does not talk over it)', next);
+}
+
+
+// ---------- 14. T-31-DESK: the desk kind (CONTRACT-DESK 4) ----------
+{
+  const desk = (key = 'fb-1', title = 'Trang chủ mới', text = 'Em đã sửa xong trang chủ rồi anh.', say = 'Em đã sửa xong trang chủ rồi anh.') => ({ key, title, text, say });
+
+  // level matrix: Quiet, Normal, Chatty speak; Off drops
+  for (const level of TALK_LEVELS) {
+    const h = make({ level });
+    const r = h.sched.enqueue('desk', desk());
+    ok(level === 'off' ? r.action === 'drop' && r.reason === 'level_off' : r.action === 'speak', `desk matrix ${level}: ${level === 'off' ? 'dropped' : 'speaks'}`, r);
+  }
+
+  // the line: speakable text spoken, the say shown, always vi, 240 cap, no template cap
+  {
+    const h = make({ level: 'normal', lang: 'en' });
+    h.sched.enqueue('desk', desk('fb-2', 'Trang chủ', 'Em đã sửa xong trang chủ rồi anh.', 'Chốt khác: em đã sửa xong.'));
+    const e = h.emitted[0];
+    ok(e && e.kind === 'desk' && e.lang === 'vi' && e.voice === true && e.text === 'Em đã sửa xong trang chủ rồi anh.', 'desk: speaks its speakable text in vi even when talkVoiceLang is en', e);
+    ok(e && e.show === 'Chốt khác: em đã sửa xong.', 'desk: the subtitle is the say, verbatim on one line', e && e.show);
+    ok(h.sched.liveLang(e.sayId) === 'vi', 'desk: liveLang(sayId) is vi, so the TTS route picks the Vietnamese voice', h.sched.liveLang(e.sayId));
+    const route = resolveVoice({ prefs: { talkVoiceLang: 'en', voiceProviderVi: 'zumia-owner' }, ownerFlag: true, isSay: true, sayLang: 'vi' });
+    ok(route.lang === 'vi' && route.providerId === 'zumia-owner' && route.off === false, 'desk: a say line issued in vi takes the Vietnamese voice route (zumia-owner on his profile)', route);
+    const plain = resolveVoice({ prefs: { talkVoiceLang: 'en' }, isSay: true, sayLang: null });
+    ok(plain.lang === 'en', 'desk: a say line without its own language still follows talkVoiceLang', plain);
+    const a = make({ level: 'normal', lang: 'en' }); a.sched.enqueue('ask', ask('a1'));
+    ok(a.sched.liveLang(a.emitted[0].sayId) === 'en' && a.sched.liveLang('nope') === null, 'desk: other lines keep talkVoiceLang; an unknown id has no language');
+    const long = 'Em đọc to câu này cho anh nghe. ' + 'Đây là phần giải thích dài hơn chín mươi ký tự để kiểm tra giới hạn của dòng mẫu. '.repeat(4);
+    const l = make({ level: 'normal', lang: 'vi' }); l.sched.enqueue('desk', desk('fb-3', 'T', long, long));
+    ok(l.emitted[0].text.length > 90 && l.emitted[0].text.length <= 240, 'desk: the 90-char template cap does not apply; the 240 cap does', l.emitted[0].text.length);
+    const sanit = make({ level: 'normal', lang: 'vi' }); sanit.sched.enqueue('desk', desk('fb-4', 'T', 'Xem T-31 ở https://x.example/y nhé `code`', 'x'));
+    ok(!/T-31|https|x\.example|`/.test(sanit.emitted[0].text), 'desk: the renderer sanitises again (codes, links, markup never reach TTS)', sanit.emitted[0].text);
+    const empty = make({ level: 'normal', lang: 'vi' }); const er = empty.sched.enqueue('desk', desk('fb-5', 'T', '', 'Chỉ hiện chữ.'));
+    ok(er.action === 'subtitle' && empty.emitted[0].voice === false && empty.emitted[0].show === 'Chỉ hiện chữ.', 'desk: an empty speakable text is a subtitle only', { er, e: empty.emitted[0] });
+  }
+
+  // mute, cap, quiet hours: a subtitle (P1)
+  {
+    const m = make({ level: 'normal' }); m.sched.mute(null);
+    const mr = m.sched.enqueue('desk', desk());
+    ok(mr.action === 'subtitle' && m.emitted[0].voice === false && m.emitted[0].show.length > 0, 'desk: muted -> subtitle only', mr);
+    const c = make({ level: 'quiet', t: T0 });
+    for (let i = 0; i < LEVELS.quiet.cap; i++) { c.state.t = T0 + i * 2 * MIN; c.sched.enqueue('ask', ask(`a${i}`)); }
+    c.state.t = T0 + LEVELS.quiet.cap * 2 * MIN;
+    const cr = c.sched.enqueue('desk', desk());
+    ok(cr.action === 'subtitle' && cr.reason === 'daily_cap', 'desk: past the daily cap -> subtitle', cr);
+    ok(c.sched.status().dayCount === LEVELS.quiet.cap + 1, 'desk: a desk line counts toward the cap', c.sched.status().dayCount);
+    const night = T(23, 0);
+    const q = make({ level: 'chatty', quietOn: true, t: night });
+    const qr = q.sched.enqueue('desk', desk());
+    ok(qr.action === 'subtitle' && qr.reason === 'quiet_hours' && q.emitted[0].voice === false, 'desk: quiet hours (22:30-07:30) -> subtitle', qr);
+    const qb = make({ level: 'chatty', quietOn: true, asksBreak: true, t: night });
+    ok(qb.sched.enqueue('desk', desk()).action === 'speak', 'desk: talkAsksBreakQuiet on -> spoken in quiet hours');
+  }
+
+  // hidden window, away, typing, gap
+  {
+    const hid = make({ level: 'normal', visible: false });
+    ok(hid.sched.enqueue('desk', desk()).action === 'speak', 'desk: a hidden window still speaks it (like an ask)');
+    const away = make({ level: 'normal', t: T0, idle: 600 });
+    away.sched.enqueue('event', { event: 'poke' }); // enters away
+    const ar = away.sched.enqueue('desk', desk('fb-9'));
+    ok(ar.action === 'hold' && away.sched.status().digest.updates >= 1, 'desk: away -> held, and counted as news in the welcome digest', { ar, d: away.sched.status().digest });
+    away.state.t = T0 + 16 * MIN; away.sig.idleSec = 5; away.sched.tick();
+    // J-05 speech-frontdesk 5: a 16-min-old held desk line is older than 5 min, so the return collapses it into one "tin cũ" line.
+    const staleLine = away.emitted.find((e) => /tin cũ/.test(e.text || ''));
+    ok(away.emitted.some((e) => e.kind === 'welcome') && staleLine && staleLine.voice === true && !away.emitted.some((e) => e.kind === 'desk'), 'desk: on his return a stale held desk line is collapsed into one "Có 1 tin cũ" line after the welcome', away.emitted.map((e) => ({ kind: e.kind, text: e.text })));
+    const typ = make({ level: 'normal', idle: 1, t: T0 });
+    ok(typ.sched.enqueue('desk', desk()).action === 'hold', 'desk: typing -> held');
+    typ.state.t = T0 + 20 * MIN; typ.sig.idleSec = 4; typ.sched.tick();
+    ok(typ.emitted.filter((e) => e.kind === 'desk').length === 1, 'desk: a typing hold has no deadline (P1): released at the pause even 20 min later', typ.emitted.map((e) => e.kind));
+    const gap = make({ level: 'normal', t: T0 });
+    gap.sched.enqueue('desk', desk('fb-a'));
+    gap.state.t = T0 + 59_999;
+    ok(gap.sched.enqueue('desk', desk('fb-b')).action === 'hold', 'desk: a second desk line inside the P1 gap (60 s) is held, not dropped');
+    gap.state.t = T0 + 60_000; gap.sched.tick();
+    ok(gap.emitted.filter((e) => e.kind === 'desk').length === 2, 'desk: the held line speaks when the P1 gap ends');
+    const busy = make({ level: 'normal' }); busy.sched.enqueue('desk', desk('fb-c'));
+    const br = busy.sched.ack(busy.emitted[0].sayId, { spoken: false, reason: 'busy' });
+    ok(br.action === 'hold' && busy.sched.status().heldKeys.includes('desk:fb-c'), 'desk: acked busy (a reply is speaking) -> re-held under its key', { br, st: busy.sched.status() });
+  }
+
+  // GATE-OPUS-P3P4 SF-4: a desk line held (typing) before quiet hours and released inside them is a subtitle, never voiced
+  {
+    const qh = make({ level: 'chatty', quietOn: true, idle: 1, t: T(22, 0) });
+    ok(qh.sched.enqueue('desk', desk('fb-q')).action === 'hold', 'desk quiet release: held while typing at 22:00');
+    qh.state.t = T(23, 0); qh.sig.idleSec = 4; qh.sched.tick();
+    const out = qh.emitted.filter((e) => e.kind === 'desk' || e.kind === 'ask');
+    ok(out.length === 1 && out[0].voice === false && out[0].show.length > 0, 'desk quiet release: released at 23:00 inside quiet hours -> subtitle only', out);
+    const qb = make({ level: 'chatty', quietOn: true, asksBreak: true, idle: 1, t: T(22, 0) });
+    qb.sched.enqueue('desk', desk('fb-q2'));
+    qb.state.t = T(23, 0); qb.sig.idleSec = 4; qb.sched.tick();
+    ok(qb.emitted.some((e) => e.kind === 'desk' && e.voice === true), 'desk quiet release: with talkAsksBreakQuiet on it is spoken');
+  }
+  // GATE-OPUS-P3P4 MF-1: the merged "N things waiting" line masks money in the title it names
+  {
+    const mh = make({ level: 'normal', idle: 1, t: T0, lang: 'vi' });
+    mh.sched.enqueue('desk', desk('fb-m1', 'Quảng cáo 20 USD'));
+    mh.sched.enqueue('desk', desk('fb-m2', 'Trang chủ 500.000 đồng'));
+    mh.state.t = T0 + 10_000; mh.sig.idleSec = 3; mh.sched.tick();
+    // Speech cut (25-11): the group line names no title any more, so it cannot carry a title's money; each item says its own (masked) text.
+    const line = mh.emitted.find((e) => e.kind === 'group');
+    ok(line && mh.emitted.length === 3 && mh.emitted.every((e) => !/20 USD|500\.000/.test(`${e.text} ${e.show}`)), 'desk group (MF-1): no released line speaks or shows a money figure from a title', mh.emitted.map((e) => e.show));
+  }
+  // GATE-OPUS-P3P4 SF-1: said.jsonl gets what was spoken for a desk line (the masked speakable text), never the raw say
+  {
+    const saidLog = [];
+    const st = { t: T0 };
+    const s = createSpeechScheduler({ prefs: () => ({ talkLevel: 'normal', talkVoiceLang: 'vi', talkQuietHours: { on: false } }), signals: () => ({ idleSec: 5, windowVisible: true, waitingCount: 0 }), now: () => st.t, emit: () => {}, onSaid: (x) => saidLog.push(x) });
+    const r = s.enqueue('desk', desk('fb-s', '', 'Có tin mới ở một việc của khách, anh xem chữ trên màn hình nhé.', 'Khách Orvik đã chuyển 20 USD.'));
+    s.ack(r.sayId, { spoken: true });
+    ok(saidLog.length === 1 && saidLog[0].text === 'Có tin mới ở một việc của khách, anh xem chữ trên màn hình nhé.' && !/Orvik|20 USD/.test(saidLog[0].text), 'desk said (SF-1): onSaid records the spoken text, not the raw say', saidLog);
+  }
+
+  // hold queue: keyed by item key (never by title), the cap of 8 shared with asks, merge by title
+  {
+    const h = make({ level: 'normal', idle: 1, t: T0 });
+    h.sched.enqueue('desk', desk('fb-1', 'Same title'));
+    h.sched.enqueue('desk', desk('fb-2', 'Same title'));
+    h.sched.enqueue('desk', desk('fb-2', 'Same title', 'Bản mới hơn.', 'Bản mới hơn.'));
+    const st = h.sched.status();
+    ok(st.held === 2 && st.heldKeys.includes('desk:fb-1') && st.heldKeys.includes('desk:fb-2'), 'desk merge by key: two items with one title are two holds; the same key is one (latest)', st);
+    h.sched.enqueue('ask', ask('a1', 'Ask title'));
+    h.state.t = T0 + 10_000; h.sig.idleSec = 3; h.sched.tick();
+    const out = h.emitted.map((e) => e.kind);
+    ok(JSON.stringify(out) === JSON.stringify(['group', 'desk', 'desk', 'ask']) && /3 new things|Có 3 việc mới/.test(h.emitted[0].show), 'desk group: held desk + ask lines released together are announced, then each is said in arrival order', h.emitted.map((e) => e.show));
+    const cap = make({ level: 'normal', idle: 1, t: T0 });
+    for (let i = 0; i < 5; i++) cap.sched.enqueue('ask', ask(`a${i}`, `Task ${i}`));
+    for (let i = 0; i < 5; i++) cap.sched.enqueue('desk', desk(`fb-${i}`, `Desk ${i}`));
+    const cs = cap.sched.status();
+    ok(cs.held === 8 && !cs.heldKeys.includes('a0') && !cs.heldKeys.includes('a1') && cs.heldKeys.includes('desk:fb-4'), 'desk hold: desk and ask lines share the cap of 8; the oldest are dropped', cs);
+    const cl = make({ level: 'normal', idle: 1, t: T0, lang: 'vi' });
+    cl.sched.enqueue('desk', desk('fb-x', '', 'Có tin mới ở một việc của khách, anh xem chữ trên màn hình nhé.', 'Khách Orvik đã duyệt.'));
+    cl.sched.enqueue('desk', desk('fb-y', '', 'Có tin mới ở một việc của khách, anh xem chữ trên màn hình nhé.', 'Khách Orvik đã trả lời.'));
+    cl.state.t = T0 + 10_000; cl.sig.idleSec = 3; cl.sched.tick();
+    const m = cl.emitted.filter((e) => e.kind === 'group');
+    ok(m.length === 1 && cl.emitted.every((e) => !/Orvik/.test(e.text)) && !/Orvik/.test(m[0].show), 'desk group: the group line names no item, and no client name is ever spoken', cl.emitted.map((e) => e.text));
+  }
 }
 
 function linePoolShape(table) {

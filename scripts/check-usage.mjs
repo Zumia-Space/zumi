@@ -273,7 +273,7 @@ function mockJevFetch({ status = 200, body = { answers: { reaction: { choice: 'h
 // ======================================================================================
 {
   const dir = tmpDir();
-  ok(KINDS.join() === 'chat,plan,check,lookup,jev', 'kinds: chat, plan, check, lookup, jev', KINDS.join());
+  ok(KINDS.join() === 'chat,plan,check,lookup,jev,tidy', 'kinds: chat, plan, check, lookup, jev, tidy (T-31 alpha.16: the nightly memory tidy-up)', KINDS.join());
   for (const kind of ['chat', 'plan', 'check', 'check', 'lookup', 'lookup', 'lookup', 'mystery']) appendUsage(dir, { model: kind === 'lookup' ? CHAT_MODEL : kind === 'chat' || kind === 'mystery' ? CHAT_MODEL : 'deepseek/deepseek-v4', kind, in: 1000, out: 100, total: 1100, ms: 5, ok: kind !== 'mystery' });
   const recs = readDay(dir, localDate());
   ok(recs.map((r) => r.kind).join() === 'chat,plan,check,check,lookup,lookup,lookup,chat', 'kinds: each role is recorded as its own kind; an unknown kind is recorded as chat', recs.map((r) => r.kind).join());

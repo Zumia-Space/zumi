@@ -56,6 +56,19 @@
       ],
       "noticeKey": "\"Arm Chair 01\" by Kirill Sannikov"
     },
+    "cc0-polyhaven-oak-veneer-01": {
+      "name": "Oak Veneer 01 texture (room-tex/oak_veneer_01/*.jpg: the talk desk of the video rooms, src/renderer/stage/talk-desk.js)",
+      "author": "Jenelle van Heerden",
+      "source": "https://polyhaven.com/a/oak_veneer_01",
+      "licence": "CC0 1.0",
+      "changes": "none (the 1k JPGs of room/assets.lock.json, copied by scripts/build-renderer.mjs after a sha256 check)",
+      "evidence": [
+        "room/assets.lock.json textures/oak_veneer_01/* (size + sha256); room/tools/fetch-assets.mjs oak_veneer_01",
+        "owner records: room-1111/ASSETS.md (CC0 1.0, Poly Haven, rows 116-118)",
+        "WebFetch of the Poly Haven page 2026-11-27: Oak Veneer 01, Jenelle van Heerden, CC0",
+        "no noticeKey: CC0 needs no credit, and THIRD_PARTY_LICENSES.md is frozen with the Kokoro pack (its zip carries the file; check-release-gate --kokoro pins it)"
+      ]
+    },
     "zumia-own-clips": {
       "name": "Built-in VRMA clips",
       "author": "Zumia Space",
@@ -299,6 +312,7 @@
     "assets/clips/README.txt": "zumia-own-data",
     "assets/models/models.json": "zumia-own-data",
     "assets/rooms-video/rooms.json": "zumia-own-data",
+    "assets/rooms-video/room-credits.txt": "zumia-own-data",
     "assets/chair3d/mesh-highback.glb": "cc-by-4.0-thethieme-office-chair",
     "assets/chair3d/gaming-chair.glb": "cc-by-4.0-kiiba-gaming-chair",
     "assets/chair3d/mesh-office.glb": "cc-by-4.0-guillaumecrz-mesh-chair",
@@ -307,6 +321,9 @@
     "assets/clips/sit-idle.vrma": "zumia-own-clips",
     "assets/clips/sit-work.vrma": "zumia-own-clips",
     "build/renderer/app.js": "zumia-own-code",
+    "build/renderer/room-tex/oak_veneer_01/oak_veneer_01_Diffuse.jpg": "cc0-polyhaven-oak-veneer-01",
+    "build/renderer/room-tex/oak_veneer_01/oak_veneer_01_nor_gl.jpg": "cc0-polyhaven-oak-veneer-01",
+    "build/renderer/room-tex/oak_veneer_01/oak_veneer_01_Rough.jpg": "cc0-polyhaven-oak-veneer-01",
     "build/renderer/index.html": "zumia-own-code",
     "build/renderer/next-ui.json": "zumia-own-data",
     "build/renderer/styles.css": "zumia-own-code",
@@ -395,8 +412,8 @@
     {
       "glob": "src/main/*.mjs",
       "id": "zumia-own-code",
-      "count": 34,
-      "listSha256": "75fe2ae4900520c9f0acaf64f5d553f08e0b2edc1eaaecd4c8fbb8a4d5aa72a4"
+      "count": 39,
+      "listSha256": "efff30639bdd38abacf7ce3645c297a5ee4790aadc29192dca5ad1ed32512c34"
     },
     {
       "glob": "src/main/content-plan/*.mjs",

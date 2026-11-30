@@ -7,6 +7,7 @@
 // reply and the settings file after each call, so the two cannot drift.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 
 import { providers } from './adapters.mjs';
 // FL-1: the Tauri build extends the frozen provider table (Cloudflare, Mistral) at module load. The frozen pure rules
@@ -16,6 +17,9 @@ import { registerTauriPresets, resolveTauriProvider, validateCloudflareAccountId
 const { PROVIDERS, isProviderId, selectableProvider, resolveProviderId, switchRoleSlots, isMode, resolveMode, effectiveLegacyDefaults, migrateOpencodeRoleModels } = providers;
 
 registerTauriPresets(PROVIDERS);
+
+const { readCliGoKey } = createRequire(import.meta.url)('../../src/main/opencode-cli-login.js');
+const GO_ID = 'opencode-go';
 
 /**
  * @param {{ dataDir: string, settings: () => object, saveSettings: (patch: object) => object, onChange?: () => void }} o
@@ -47,6 +51,15 @@ export function createAiSettings({ dataDir, settings, saveSettings, onChange = (
       cloudflareAccountId: typeof s.cloudflareAccountId === 'string' ? s.cloudflareAccountId : null,
       age18Confirmed: s.age18Confirmed === true,
     };
+  };
+
+  // The settings patch that swaps the live role slot for the target provider's (role choices are per provider).
+  const roleSlotPatch = (toId) => {
+    const s = settings();
+    const from = providerId();
+    if (toId === from) return {};
+    const moved = switchRoleSlots(s.roleModelsByProvider, from, s.roleModels, toId);
+    return { roleModels: moved.live, roleModelsByProvider: moved.byProvider };
   };
 
   return {
@@ -119,16 +132,35 @@ export function createAiSettings({ dataDir, settings, saveSettings, onChange = (
     /** `ai.setProvider` (main.js ai:set-provider): role choices are per provider, so the live slot is swapped. */
     setProvider(id) {
       if (!selectableProvider(id, ownerBuild)) return { ok: false, error: 'bad_provider' };
-      const s = settings();
-      const from = providerId();
-      if (id === from) {
-        saveSettings({ aiProvider: id });
-      } else {
-        const moved = switchRoleSlots(s.roleModelsByProvider, from, s.roleModels, id);
-        saveSettings({ aiProvider: id, roleModels: moved.live, roleModelsByProvider: moved.byProvider });
-      }
+      saveSettings({ aiProvider: id, ...roleSlotPatch(id) });
       onChange();
       return { ok: true, id, label: PROVIDERS[id].label };
+    },
+
+    /**
+     * The sidecar's `ai.setProvider` rpc: a person's own pick. On top of setProvider it saves `goAutoPick: 'user'`, so autoPickGo never
+     * runs again on this profile (kept out of setProvider itself: that one stays byte-equal to Electron's handler, check:tauri-ai-settings).
+     */
+    setProviderByHand(id) {
+      const r = this.setProvider(id);
+      if (r.ok) saveSettings({ goAutoPick: 'user' });
+      return r;
+    },
+
+    /**
+     * L0 (T-31 alpha.15, owner 23-11), once at start after pin(): when chat would otherwise be off, take OpenCode Go through the CLI login.
+     * Owner build only. Runs only while `goAutoPick` is unset; a hand pick or turning the login off saves 'user' and ends it. Never moves a
+     * provider that has a key file, never touches a profile where Go was already picked or the login choice was already made.
+     * The login key is only tested for existence here: it is not stored, logged or returned. `authFile`: a check's fixture; undefined = the CLI's own.
+     */
+    autoPickGo({ authFile } = {}) {
+      const s = settings();
+      if (!ownerBuild || shotsProvider || s.goAutoPick !== undefined || s.goCliLogin !== undefined || s.aiProvider === GO_ID) return;
+      const keyName = provider().keyName;
+      if (!keyName || fs.existsSync(path.join(dataDir, `${keyName}-key.bin`))) return; // a provider that has a key keeps working as it is
+      if (!readCliGoKey({ file: authFile, shape: PROVIDERS[GO_ID].keyShape })) return;
+      saveSettings({ aiProvider: GO_ID, ...roleSlotPatch(GO_ID), goCliLogin: true, goAutoPick: 'picked' });
+      onChange();
     },
   };
 }

@@ -206,7 +206,10 @@ export function createLiveBoard({ safeStorage, secretsDir, publicDir, now, log =
      */
     phone: {
       /**
-       * Revoke the token this app minted last time (fails closed), then mint a new one and build the bundle.
+       * Mint a new device token FIRST, then revoke the token this app minted last time (GATE-OPTIONS 26-11 condition 3).
+       * A failed mint revokes nothing and returns its error unchanged, so the paired phone keeps working. A failed
+       * revoke of the previous token withdraws the NEW one and fails, so no token exists that the caller's
+       * `settings.phonePairing` does not name: the caller writes that setting only on `ok:true`.
        * @param {{previous?: {id:string, name:string}|null, nowS?: number, extras?: {ai: object|null, voice: object|null, redact?: string[]}|null}} o
        * @returns {Promise<{ok:true, bundle:string, id:string, name:string, iat:number} | {ok:false, error:string, status?:number}>}
        *   `bundle` holds the password and the token: the caller encodes it as the QR and drops it.
@@ -214,15 +217,23 @@ export function createLiveBoard({ safeStorage, secretsDir, publicDir, now, log =
       async pair({ previous = null, nowS = Math.floor(Date.now() / 1000), extras = null } = {}) {
         if (!canGoLive()) return { ok: false, error: 'locked_or_unconfigured' };
         const b = await ensureBridge();
-        if (previous && previous.id) {
-          const r = await b.revokeDeviceToken(previous);
-          if (!r.ok) return { ok: false, error: `previous_not_revoked:${r.error}`, status: r.status };
-        }
         // the login first: a token minted without a login to send with it would be an orphan nobody revokes (REVIEW-M3 F4)
         const basic = getBasicAuth();
         if (!basic) return { ok: false, error: 'locked' };
         const issued = await b.issueDeviceToken({ now: new Date(nowS * 1000) });
         if (!issued.ok) return { ok: false, error: issued.error, status: issued.status };
+        // mint succeeded: only now retire the previous token, so a failed mint never locks the paired phone out. A
+        // network throw counts as a failed revoke here, so the new token is still withdrawn below.
+        const revoke = (ref) => b.revokeDeviceToken(ref).catch((e) => ({ ok: false, status: e && e.status, error: String((e && (e.code || e.message)) || 'revoke_failed') }));
+        if (previous && previous.id) {
+          const r = await revoke(previous);
+          if (!r.ok) {
+            // no orphan: the old phone keeps its token and phonePairing still names it, so the new one must go
+            const undo = await revoke({ id: issued.id, name: issued.name });
+            if (!undo.ok) log(`phone pair: ${issued.name} was minted but could not be withdrawn (${undo.error}); revoke it in the board token list`);
+            return { ok: false, error: `previous_not_revoked:${r.error}${undo.ok ? '' : `;new_not_revoked:${undo.error}`}`, status: r.status };
+          }
+        }
         // v2 (M4/M5): + `ai` (the selected brain provider's key, or null) and `voice` (non-secret voice prefs + the owner
         // route flag), `redact` (the PC's client-name list, masked in the phone's digest), from the host (main.mjs
         // phoneExtras). Exactly ten fields; the phone accepts v1 and v2.

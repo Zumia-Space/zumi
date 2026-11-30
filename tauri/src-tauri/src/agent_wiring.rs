@@ -8,6 +8,7 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use zumi_agent_loop::ask_user::{AskSetup, Chain};
 use zumi_agent_loop::cancel::Cancel;
 use zumi_agent_loop::ledger::{local_date, Ledger, Prices};
 use zumi_agent_loop::loop_run::Outcome;
@@ -104,6 +105,16 @@ pub fn run_sentence_with(env: &AgentEnv, sentence: &str, make_rpc: impl Fn() -> 
 /// `run_sentence_with` under an id the caller chose (the run id of `zumi_agent_loop::runs`, so the usage ledger, the audit
 /// and the activity panel all name the same task).
 pub fn run_sentence_as(env: &AgentEnv, task_id: &str, sentence: &str, make_rpc: impl Fn() -> Box<dyn RpcCall + Send> + Send + Sync + 'static, cancel: Cancel, sink: &mut dyn FnMut(Value)) -> Result<Outcome, String> {
+    run_as(env, task_id, sentence, None, make_rpc, cancel, sink)
+}
+
+/// L4: the next run of a chain the person answered (`zumi_agent_loop::runs::Runs::resume`). Same task as a chat sentence, with the
+/// chain: its user message carries the question and the answer, and its trusted text is the first sentence plus typed answers only.
+pub fn run_resume_as(env: &AgentEnv, task_id: &str, chain: &Chain, make_rpc: impl Fn() -> Box<dyn RpcCall + Send> + Send + Sync + 'static, cancel: Cancel, sink: &mut dyn FnMut(Value)) -> Result<Outcome, String> {
+    run_as(env, task_id, &chain.sentence, Some(chain.clone()), make_rpc, cancel, sink)
+}
+
+fn run_as(env: &AgentEnv, task_id: &str, sentence: &str, resume: Option<Chain>, make_rpc: impl Fn() -> Box<dyn RpcCall + Send> + Send + Sync + 'static, cancel: Cancel, sink: &mut dyn FnMut(Value)) -> Result<Outcome, String> {
     let workspace = env.data_dir.join("agent").join("workspace");
     std::fs::create_dir_all(&workspace).map_err(|e| format!("workspace: {e}"))?;
     let hands = env.hands_exe.as_ref().filter(|p| p.is_file()).map(|exe| HandsOpts {
@@ -114,7 +125,7 @@ pub fn run_sentence_as(env: &AgentEnv, task_id: &str, sentence: &str, make_rpc: 
         accept_key: Some(host_accept_key().to_vec()),
     });
     let make_rpc = std::sync::Arc::new(make_rpc);
-    let (for_model, for_notes, for_turns) = (make_rpc.clone(), make_rpc.clone(), make_rpc);
+    let (for_model, for_notes, for_turns, for_cards) = (make_rpc.clone(), make_rpc.clone(), make_rpc.clone(), make_rpc);
     let opts = TaskOpts {
         task_id: task_id.to_string(),
         sentence: sentence.to_string(),
@@ -131,6 +142,8 @@ pub fn run_sentence_as(env: &AgentEnv, task_id: &str, sentence: &str, make_rpc: 
     // R6c C: the finished run's sentence and reply go to the sidecar's __host.memoryAddTurn (it keeps them only while Memory is on).
     let mut extras = extras_for(env);
     extras.turn_log = Some(for_turns());
+    // L4: every chat run may ask the person (`ask.user`): its card goes to the sidecar's card store, the chain to <data>/agent/asks.json.
+    extras.ask_user = Some(AskSetup { cards: for_cards(), store: env.data_dir.join("agent").join("asks.json"), resume });
     run_task_with(opts, extras, &mut ledger, sink)
 }
 

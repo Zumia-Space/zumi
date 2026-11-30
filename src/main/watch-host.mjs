@@ -19,8 +19,9 @@ const MEMO_KEYS_MAX = 200;
 const RELAY_RETRY_MS = 10 * 60_000;
 const RELAY_MAX_PER_POLL = 5;
 
-/** settings.json -> 'on' | 'off' (default on). */
-export const watchLevelOf = (settings) => (settings && WATCH_LEVELS.includes(settings.watchLevel) ? settings.watchLevel : 'on');
+/** settings.json -> 'on' | 'off' (default off: CoS 24-11, T-31-A16-INT. Its live-board inbox writes were never gated; on only by the person's
+ *  own switch, Settings > Agent & Soul. An unset key is off, so an existing profile needs no write). */
+export const watchLevelOf = (settings) => (settings && WATCH_LEVELS.includes(settings.watchLevel) ? settings.watchLevel : 'off');
 
 const localDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 

@@ -25,7 +25,57 @@ const TASK_CODE_RE = /\b[A-Z]{1,3}\d{0,3}-(?:\d{1,3}[A-Za-z]?|[A-Za-z])\b/g;
 // Deliberately no ':' '/' '\' or backtick, so a leftover url, host:port or path can never survive as speakable text.
 const DISALLOWED = /[^\p{L}\p{N}\s.,;!?'’()«»\-–—%]/gu;
 
-/** Text -> a short, speakable, whitelist-sanitised line. Never empty-markup, never a url/path. */
+// ---------- whole sentences (T-31-DESK speech cut, anh 25-11: "anh must hear every item") ----------
+// One sentence rule for every spoken text: a sentence ends at . ! ? or … followed by white space or the end, never inside a token
+// ("alpha.16", "0.3.5", "500.000", "sieuthitournga.vn" stay whole). desk-feed.mjs replyFallback and the scheduler's line split use it.
+const SENTENCE_END = /(?<=[.!?…])\s+/u;
+/** Text -> its sentences, in order (white space collapsed, empty parts dropped). */
+function splitSentences(text) {
+  return String(text == null ? '' : text).replace(/\s+/g, ' ').trim().split(SENTENCE_END).map((x) => x.trim()).filter(Boolean);
+}
+
+/** The longest head of `s` that fits `max` chars and ends a sentence; else ends a clause (, ;) closed with "."; else whole words.
+ *  Never cuts inside a word, never leaves a dangling "…". `s` within `max` is returned as is. */
+function fitSentences(s, max) {
+  const t = String(s == null ? '' : s).trim();
+  if (t.length <= max) return t;
+  let end = 0;
+  for (const m of t.matchAll(/[.!?…](?=\s|$)/gu)) { if (m.index + 1 > max) break; end = m.index + 1; }
+  if (end > 0) return t.slice(0, end).trim();
+  let clause = 0;
+  for (const m of t.matchAll(/[,;](?=\s)/gu)) { if (m.index + 1 > max) break; clause = m.index; }
+  if (clause > 0) return `${t.slice(0, clause).trim()}.`;
+  const sp = t.slice(0, max + 1).lastIndexOf(' ');
+  return (sp > 0 ? t.slice(0, sp) : t.slice(0, max)).trim();
+}
+
+/** A long spoken text -> consecutive lines of at most `max` chars, each made of whole sentences (a sentence longer than `max` is split at
+ *  clauses, then words). Joined with spaces they are the whole text: nothing is dropped, nothing is cut mid-word. */
+function speechSegments(text, max = 240) {
+  const out = [];
+  let cur = '';
+  const push = (piece) => {
+    if (!cur) cur = piece;
+    else if (cur.length + 1 + piece.length <= max) cur = `${cur} ${piece}`;
+    else { out.push(cur); cur = piece; }
+  };
+  for (const sentence of splitSentences(text)) {
+    let rest = sentence;
+    while (rest.length > max) {
+      let at = -1;
+      for (const m of rest.matchAll(/[,;](?=\s)/gu)) { if (m.index + 1 > max) break; at = m.index + 1; }
+      if (at <= 0) { const sp = rest.slice(0, max + 1).lastIndexOf(' '); at = sp > 0 ? sp : max; }
+      push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) push(rest);
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Text -> a short, speakable, whitelist-sanitised line. Never empty-markup, never a url/path. Over `maxLen` it keeps whole sentences
+ *  (fitSentences), so a capped line still ends a sentence. */
 function sanitizeSpeech(text, maxLen = 90) {
   let s = String(text == null ? '' : text)
     .replace(IMG_RE, ' ')
@@ -41,7 +91,7 @@ function sanitizeSpeech(text, maxLen = 90) {
     .replace(/\s+/g, ' ')
     .trim();
   s = spokenPauses(s).trim();
-  if (s.length > maxLen) s = s.slice(0, maxLen).replace(/\s+\S*$/, '').trim();
+  if (s.length > maxLen) s = fitSentences(s, maxLen);
   return s;
 }
 
@@ -63,4 +113,4 @@ function quickSpeechText({ title, step } = {}, { maxLen = 90 } = {}) {
   return t || s;
 }
 
-module.exports = { sanitizeSpeech, quickSpeechText, stepLabelOf };
+module.exports = { sanitizeSpeech, quickSpeechText, stepLabelOf, splitSentences, fitSentences, speechSegments };

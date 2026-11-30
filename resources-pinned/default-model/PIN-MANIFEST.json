@@ -1,8 +1,8 @@
 {
   "_comment": "T-31 0.2.8: pin of the default avatar (restrictive asset, NOT in this repo, NOT AGPL). The .vrm is never committed (*.vrm is gitignored). scripts/lib/default-vrm.cjs copies it (from ZUMI_DEFAULT_VRM_PATH, else the owner values' defaultAvatarSource in src/main/owner-values.json) into <resources>/models at build time (afterPack) after checking size + sha256 here, and FAILS the build if it is missing or different. src/main/default-model.js pins the same sha256 at runtime; scripts/check-default-model.mjs asserts the two agree.",
   "file": "zumi-default-0910.vrm",
-  "bytes": 9363180,
-  "sha256": "c8b80938584339a78d880c85079696224dcdb9fad9c4ccaf1eae268715c034ff",
+  "bytes": 9141588,
+  "sha256": "d1183bcf27bac3a587de7e383bcd8f6f4e0068e0a7c56653fa3e731e1460c372",
   "sourceEnvVar": "ZUMI_DEFAULT_VRM_PATH",
   "licenceNoticeFile": "LICENSE-zumi-default.txt",
   "packagedAs": "<resources>/models/zumi-default-0910.vrm + <resources>/models/LICENSE-zumi-default.txt",
@@ -14,6 +14,14 @@
       "sha256": "c4ced5acfe1f10f4771edc5d92a0b888e4ddac2779b737b3957be7c7de240bcc",
       "sourceEnvVar": "ZUMI_DEFAULT_LOOK4_VRM_PATH",
       "ownerValue": "defaultAvatarLook4Source"
+    },
+    {
+      "_comment": "alpha.15 final (CoS fadbfe3adaa8): the third outfit, look5 (garment 3ed377d7), selectable; never in git; staged like the others (scripts/lib/default-vrm.cjs).",
+      "file": "zumi-default-look5.vrm",
+      "bytes": 8632520,
+      "sha256": "3ed377d7f3861481ddcdeb74136d29f493687e76e9be9c04a2de84244b1895fd",
+      "sourceEnvVar": "ZUMI_DEFAULT_LOOK5_VRM_PATH",
+      "ownerValue": "defaultAvatarLook5Source"
     }
   ]
 }

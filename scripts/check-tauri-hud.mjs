@@ -156,7 +156,7 @@ function shapeOf(v) {
 }
 
 // ---------------------------------------------------------------- 1. the wrapper over the frozen modules
-function unitHost({ owner = false, initial = {}, withOpen = null } = {}) {
+function unitHost({ owner = false, initial = {}, withOpen = null, extra = {} } = {}) {
   let st = { ...initial };
   let state = boardState();
   const sent = [];
@@ -178,6 +178,7 @@ function unitHost({ owner = false, initial = {}, withOpen = null } = {}) {
     pollMs: 3_600_000,
     ...(withOpen ? { open: async (d) => { opened.push(d); } } : {}),
     log: () => {},
+    ...extra,
   });
   return { host, sent, opened, relayed, liveBoard, state: () => state, setState: (s) => { state = s; }, st: () => st };
 }
@@ -187,12 +188,27 @@ const feeds = (h) => h.sent.filter((e) => e.channel === 'hud:feed').map((e) => e
 if (WRITE_GOLDEN) {
   fs.mkdirSync(GOLDEN, { recursive: true });
   fs.writeFileSync(path.join(GOLDEN, 'hud-ready.golden.json'), 'true\n');
-  const g = unitHost({ owner: true, initial: { hudStyle: 'a' } });
+  const g = unitHost({ owner: true, initial: { hudStyle: 'a' }, extra: { watchFeed: () => [] } }); // wired as main.mjs wires it
   g.host.handlers['hud.ready']();
   await new Promise((r) => setTimeout(r, 50));
   fs.writeFileSync(path.join(GOLDEN, 'feed-shape.golden.json'), `${JSON.stringify(shapeOf(feeds(g)[0]), null, 2)}\n`);
   g.host.dispose();
   console.log(`goldens written under ${path.relative(ROOT, GOLDEN)}`);
+}
+
+{
+  // T-31-A16-INT: main.mjs hands the wrapper onState (agent-core: the front desk, the rhythm's owner signals, the watcher) and watchFeed,
+  // exactly as Electron's main.js hands them to src/main/hud-host.mjs. The wrapper dropped both since alpha.12, so in the Tauri app the desk
+  // never saw a board read (no card, no bubble) and the HUD feed never carried the watcher's findings.
+  const seen = [];
+  const finding = { key: 'stall:T-31-FX', text: 'fixture finding' };
+  const u = unitHost({ initial: { hudStyle: 'a' }, extra: { onState: (s) => { seen.push(s); }, watchFeed: () => [finding] } });
+  u.host.handlers['hud.ready']();
+  await new Promise((r) => setTimeout(r, 50));
+  ok(seen.length === 1 && seen[0] === u.state(), 'the wrapper hands every good board read to onState (the desk, the rhythm, the watcher)', { calls: seen.length });
+  const f = feeds(u)[0];
+  ok(f && Array.isArray(f.watch) && f.watch.length === 1 && f.watch[0].key === finding.key, 'the hud:feed payload carries the watcher findings from watchFeed', f && f.watch);
+  u.host.dispose();
 }
 
 {
@@ -221,7 +237,7 @@ if (WRITE_GOLDEN) {
   off.host.dispose();
 
   // Goldens: hud.ready's reply and the hud:feed payload shape.
-  const g = unitHost({ owner: true, initial: { hudStyle: 'a' } });
+  const g = unitHost({ owner: true, initial: { hudStyle: 'a' }, extra: { watchFeed: () => [] } }); // wired as main.mjs wires it
   g.host.handlers['hud.ready']();
   await new Promise((r) => setTimeout(r, 50));
   const feedPayload = feeds(g)[0];
@@ -583,7 +599,7 @@ const stateReads = (mock) => mock.requests.filter((r) => r.url === '/zumia/api/v
   ok(step9.every((n) => names.has(n)), 'all 5 hud rpc names are in the sidecar handler table', step9.filter((n) => !names.has(n)).join(','));
   ok(/getState: \(o\) => chatHost\.boardReader\.getState\(o\)/.test(main), 'main.mjs reads the board through the SAME reader chat owns');
   ok(/idleSeconds: \(\) => signals\.idleSeconds\(\)/.test(main), 'main.mjs feeds the HUD the cached __host.idle');
-  ok(/onReaction: \(r\) => speech\.boardReaction\(r\)/.test(main) && /onWaiting: \(n\) => speech\.setWaitingCount\(n\)/.test(main) && /onBoardStatus: \(ok\) => speech\.boardStatus\(ok\)/.test(main),
+  ok(/onReaction: \(r\) => speech\.boardReaction\(r\)/.test(main) && /onWaiting: \(n\) => speech\.setWaitingCount\(n\)/.test(main) && /onBoardStatus: \(ok(, reason)?\) => \{? ?speech\.boardStatus\(ok\)/.test(main), // T-31-DESK P4: the same call, then the desk's board-lost line
     'main.mjs maps onReaction / onWaiting / onBoardStatus onto the 8a scheduler');
   ok(/const next = speech\.handlers\['talk\.setTalkPrefs'\]\(p\); if \(next\) hud\.start\(\)/.test(main), 'setTalkPrefs -> hudHost.start() is wired (main.js:1252)');
   ok(/import \{ createHudHost as createElectronHudHost \} from '\.\.\/\.\.\/src\/main\/hud-host\.mjs'/.test(mod) && /decideOpenRef/.test(mod) && /createAskAnswerer/.test(mod),

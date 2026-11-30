@@ -151,6 +151,11 @@ export function jevFetch(baseFetch, enabled, log) {
   return enabled ? guardedFetch(baseFetch, [JEV_ORIGIN], log) : closedFetch;
 }
 
+/** ACC-01 T16 "Bộ nick": the one Studio origin (owner value accStudioOrigin) only, else closed. Same guard: no redirect, no other port. */
+export function accFetch(baseFetch, studioOrigin, log) {
+  return studioOrigin ? guardedFetch(baseFetch, [new URL(studioOrigin).origin], log) : closedFetch;
+}
+
 /** Board-reader mirror: the flavour's loopback origin only, else closed (the guard still enforces the scheme). */
 export function mirrorFetch(baseFetch, mirrorOrigin, log) {
   return mirrorOrigin ? guardedFetch(baseFetch, [new URL(mirrorOrigin).origin], log) : closedFetch;
@@ -173,6 +178,21 @@ export function bridgeMediaFetch(baseFetch, bridgePort, bridgeHeaders) {
       && new RegExp(`^http://127\\.0\\.0\\.1:${port}/api/v1/media/att-\\d{1,12}\\?w=(480|1600)$`).test(url);
     if (!ok) return closedFetch(url, init);
     return baseFetch(url, { ...(init || {}), headers: { ...((init && init.headers) || {}), ...(await bridgeHeaders()) }, redirect: 'error' });
+  };
+}
+
+/**
+ * agentSkills.read's only transport (W-42 phase 5): GET http://127.0.0.1:<current bridge port>/api/v1/skills, the whole URL exactly, nothing
+ * else (no query, no other route, no other host or port: those go to closedFetch, egress_closed, no socket). The bridge's own headers are
+ * added here and a redirect is an error, as for board.media.
+ */
+export function bridgeSkillsFetch(baseFetch, bridgePort, bridgeHeaders) {
+  if (typeof baseFetch !== 'function') throw new TypeError('bridgeSkillsFetch: baseFetch must be a function');
+  return async (url, init) => {
+    const port = await Promise.resolve().then(bridgePort).catch(() => null);
+    const ok = Number.isInteger(port) && port > 0 && port < 65536 && url === `http://127.0.0.1:${port}/api/v1/skills` && (!init || !init.method || init.method === 'GET');
+    if (!ok) return closedFetch(url, init);
+    return baseFetch(url, { ...(init || {}), method: 'GET', headers: { ...((init && init.headers) || {}), ...(await bridgeHeaders()) }, redirect: 'error' });
   };
 }
 

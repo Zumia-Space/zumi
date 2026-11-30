@@ -241,6 +241,7 @@ export const KNOWN_SKIP = Object.freeze({
   hudVoiceMuted: 'legacy_replaced_by_talkLevel',
   talkMute: 'transient',
   talkLastVersion: 'transient',
+  outfitMovedTo: 'migration_marker_of_this_install', // alpha.15 P3: written by this install's boot (default-pair.mjs migrateToDefault), never by 0.2.x
 });
 // Tauri writes these itself on first boot, so a conflict on them is expected: the dry-run flags them so the UI can
 // pre-select "use my old value".

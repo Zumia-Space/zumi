@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { migrateToDefault } from './default-pair.mjs';
 
 const require = createRequire(import.meta.url);
 const { defaultModelDirs, adoptDefaultIfNoModelKey, registerRestoreDefault, createDefaultSampleDetector, DEFAULT_MODELS } = require('../../src/main/default-model.js');
@@ -46,4 +47,15 @@ export function createRestoreDefault({ saveSettings, listModels, sayEvent = () =
     fs, crypto, saveSettings, listModels, sayEvent, dirs: defaultModelDirs({ env, modelsDir }), expectedSha256,
   });
   return () => handler();
+}
+
+/**
+ * T-31-A15 P3: the one-time move of a profile on an older bundled outfit onto the default (default-pair.mjs migrateToDefault). main.mjs runs
+ * it after the first-run adoption and before the first request is answered, so the first models:list already shows the outcome. Never rejects.
+ */
+export function migrateOutfitOnBoot({ settings, saveSettings, modelsDir, log = () => {} }) {
+  let out;
+  try { out = migrateToDefault({ settings, saveSettings, modelsDir }); } catch (e) { out = { error: 'unreadable' }; log(`[default-model] outfit move failed: ${e && e.message}`); }
+  log(`[default-model] outfit move: ${typeof out === 'string' ? out : out.error}`);
+  return out;
 }

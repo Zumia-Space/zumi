@@ -23,6 +23,12 @@ export function isDefaultModelActive(list) {
   return Boolean(m && m.id === 'user' && m.source === 'user' && baseName(m.path) === DEFAULT_MODEL_FILE);
 }
 
+/** The picker's own label (T-31-A15 P3, owner 22-11 could not find where to swap outfits): "Outfit" once it lists Zumi's bundled outfits
+ *  (source 'default'), "Model" when it only has a user's file (Electron, a public build without the defaults). */
+export function pickerLabelKey(models) {
+  return (models || []).some((m) => m && m.source === 'default') ? 'zumi.outfitLabel' : 'zumi.modelLabel';
+}
+
 /** Dropdown text for a model entry: the host's `labelKey` (translated) when it sent one, else its plain `label`. */
 export function modelLabel(m, t) {
   return m && m.labelKey ? t(m.labelKey) : String((m && m.label) || '');

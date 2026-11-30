@@ -9,6 +9,7 @@
   "settingsKeys": [
     { "key": "model", "type": "string", "setBy": "models:select, models:open-file, wardrobe apply/undo" },
     { "key": "userModelPath", "type": "string", "setBy": "models:open-file, wardrobe apply/undo" },
+    { "key": "outfitMovedTo", "type": "string", "setBy": "Tauri sidecar boot, once per new default outfit (tauri/sidecar/default-pair.mjs migrateToDefault; T-31-A15 P3): the id of the default outfit the profile was moved to" },
     { "key": "room", "type": "string", "setBy": "rooms:select, importRoomFile, deleteRoom" },
     { "key": "importedRooms", "type": "array", "setBy": "importRoomFile, deleteRoom" },
     { "key": "roomDefaultPath", "type": "string", "setBy": "operator / roomDefaultPath()" },
@@ -94,6 +95,15 @@
     { "name": "tts/kokoro/**", "match": "^tts/kokoro$", "owner": "src/main/kokoro-tts.js", "kind": "cache" },
     { "name": "packs/<id>/** (Marketplace packs; packs/<id>.remove-pending while a remove waits on a locked file)", "match": "^packs$", "owner": "src/main/kokoro-tts.js (market host)", "kind": "dir" },
     { "name": "tts-tmp/zumi-tts-<hex>.{txt,wav}", "match": "\\.(txt|wav)$", "owner": "src/main/local-tts.js", "kind": "transient" },
+    { "name": "memory/memory.db (the notes and chat turns: the Rust zumi-memory crate format, user_version 1)", "match": "^memory/memory\\.db$", "owner": "tauri/sidecar/memory-notes.mjs", "kind": "record" },
+    { "name": "memory/memory.db-wal, memory/memory.db-shm (SQLite WAL mode)", "match": "^memory/memory\\.db-(wal|shm)$", "owner": "tauri/sidecar/memory-notes.mjs", "kind": "transient" },
+    { "name": "memory/memory.db.corrupt-<ms>{,-wal,-shm} (an unreadable file set aside, never deleted)", "match": "^memory/memory\\.db\\.corrupt-\\d+(-wal|-shm)?$", "owner": "tauri/sidecar/memory-notes.mjs", "kind": "record" },
+    { "name": "memory/journal.ndjson (+ .tmp while trimmed; the change journal, newest 400 of 500 kept)", "match": "^memory/journal\\.ndjson(\\.tmp)?$", "owner": "tauri/sidecar/memory-journal.mjs", "kind": "record" },
+    { "name": "memory/exports/zumi-memory-<local date>.json (+ .tmp while written)", "match": "^memory/exports/zumi-memory-\\d{4}-\\d{2}-\\d{2}\\.json(\\.tmp)?$", "owner": "tauri/sidecar/memory-notes.mjs", "kind": "record" },
+    { "name": "memory/archive.ndjson (+ .tmp while a deleted restored note's entries are purged; notes the nightly tidy-up set aside, with restore and void rows; never capped, mode 0600)", "match": "^memory/archive\\.ndjson(\\.tmp)?$", "owner": "tauri/sidecar/memory-archive.mjs", "kind": "record" },
+    { "name": "memory/tidy-runs.json (+ .tmp while written; the tidy-up switch, the last 14 runs for Undo, failures, last slot, mode 0600)", "match": "^memory/tidy-runs\\.json(\\.tmp)?$", "owner": "tauri/sidecar/memory-tidy.mjs", "kind": "record" },
+    { "name": "cards/cards.json (+ .tmp while written; the \"Cần bạn\" cards: every open or snoozed card and the last 100 closed, mode 0600)", "match": "^cards/cards\\.json(\\.tmp)?$", "owner": "tauri/sidecar/cards.mjs", "kind": "record" },
+    { "name": "jobs/<job>-<YYYY-MM-DD>.claim (empty; one background job slot taken, so two processes on one data dir run it once)", "match": "^jobs/[a-z-]+-\\d{4}-\\d{2}-\\d{2}\\.claim$", "owner": "tauri/sidecar/quiet-jobs.mjs", "kind": "transient" },
     { "name": ".write-test-<pid> (transient probe)", "match": "^\\.write-test-", "owner": "src/main/main.js", "kind": "transient" }
   ],
   "rendererStorage": [

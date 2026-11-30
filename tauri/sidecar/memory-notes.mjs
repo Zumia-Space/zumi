@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createJournal, ACTORS } from './memory-journal.mjs';
+import { createArchive, REASONS, TIDY_RUNS_FILE } from './memory-archive.mjs';
 import { redactRun } from './redact-run.mjs';
 
 const require = createRequire(import.meta.url);
@@ -237,6 +238,8 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
   let failure = null;      // a file we must not touch (newer schema): every call says so
   let engine;              // undefined = not probed yet; null = usable; a string = why this Node cannot hold memory
   const journal = createJournal({ dir, now, log, redact: scrub });
+  const archiveLog = createArchive({ dir, now }); // memory/archive.ndjson: notes the tidy-up set aside (memory-archive.mjs)
+  let reconciled = false;  // the archive was checked against memory.db once this session (crash recovery)
 
   // The host prefers a system Node >= 22 on PATH (node_runtime.rs); node:sqlite is missing or flagged before 22.13 / 23.4.
   // Probed once, FTS5 included. Without it memory reports "unavailable" and stays off, instead of failing on every click.
@@ -338,7 +341,9 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
     const item = insertNote(clean, now());
     const w = who && typeof who === 'object' ? who : {};
     const actor = ACTORS.includes(w.actor) ? w.actor : 'person';
-    journal.record({ noteId: item.id, kind: 'created', actor, via: actor === 'agent' ? 'chat' : 'panel', text: item.text, createdAt: item.createdAt });
+    // The tidy-up's merged note: the agent's, via 'tidy', with its run id (memory-tidy.mjs).
+    const tidy = actor === 'agent' && w.via === 'tidy';
+    journal.record({ noteId: item.id, kind: 'created', actor, via: tidy ? 'tidy' : actor === 'agent' ? 'chat' : 'panel', text: item.text, createdAt: item.createdAt, run: tidy && typeof w.run === 'string' ? w.run : undefined });
     return { ok: true, item };
   }
 
@@ -406,23 +411,128 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
    * memory.db-wal): the FTS merge drops the old index segment (secure_delete zeroes the freed pages), the WAL truncate writes
    * those pages home and empties the log.
    */
+  // alpha.16 L3: who must forget a note's text too when it leaves memory.db (the tidy-up's cards quote notes). fn({ id, lineage }) after one note
+  // is removed or its text replaced (an edit, an undo of an edit): the note's ID, never its text, which the copies may hold in an earlier
+  // revision or cleaned of control characters (gate M1, GATE-OPUS-L3). fn({ all: true }) after deleteAll. Archiving is not removal: an
+  // archived note's text stays in the archive by design.
+  const removedListeners = [];
+  const onRemoved = (fn) => { if (typeof fn === 'function') removedListeners.push(fn); };
+  /**
+   * A note's ids: [{ id, before }]. Its current id (before = Infinity), then every id it had before a restore gave it a new one (archive.ndjson
+   * restored rows), each with `before` = when it was archived, i.e. when that id was freed. SQLite hands a freed id to the NEXT new note at once
+   * (rowid = max + 1; re-gate M2), so an earlier id names this note only for copies made up to `before`: a listener must not act on a later copy
+   * under that id (it is another note's). A restore into an id is followed only if it happened while that id was this note's (restoredAt <= before).
+   */
+  const lineage = (id) => {
+    const from = archiveLog.state().restoredFrom;
+    const out = [{ id, before: Infinity }];
+    const seen = new Set([`${id}:Infinity`]);
+    for (let i = 0; i < out.length; i++) {
+      for (const f of from.get(out[i].id) || []) {
+        const key = `${f.id}:${f.archivedAt}`;
+        if (f.restoredAt <= out[i].before && Number.isFinite(f.archivedAt) && !seen.has(key)) { seen.add(key); out.push({ id: f.id, before: f.archivedAt, aid: f.aid }); }
+      }
+    }
+    return out;
+  };
+  const removedNow = (e) => { for (const fn of removedListeners) { try { fn(e); } catch (err) { log(`[memory] a copy of a removed note could not be cleared: ${(err && err.message) || err}`); } } };
+
   function remove(id, via, actor) {
     if (!Number.isInteger(id)) return { ok: false, error: 'bad_id' };
     const d = handle(false);
     if (!d) return { ok: true, deleted: 0 };
+    const was = d.prepare("SELECT text, created_at FROM memory_item WHERE id = ? AND agent_id = ? AND kind = 'note'").get(id, AGENT_ID) || null;
+    // L2 follow-up: the archive entries this note came back from leave archive.ndjson too (only those: lineage follows a restore only while the id
+    // was this note's, so a set-aside note whose freed id a new note took is never touched). BEFORE the delete (gate S1, GATE-OPUS-L2F): a purge
+    // that cannot write throws here, so the delete fails explicitly with the note and the archive unchanged, and the person can delete again.
+    const lin = was ? lineage(id) : [];
+    if (was) archiveLog.purge(lin.map((x) => x.aid).filter(Boolean));
+    const deleted = dropRow(d, id);
+    if (deleted && was && via !== 'undo') skipTurnsAbout(d, was.text);
+    if (deleted && was) journal.record({ noteId: id, kind: 'deleted', actor: actor === 'agent' ? 'agent' : 'person', via: via === 'undo' || via === 'chat' ? via : 'panel', text: was.text, createdAt: Number(was.created_at) });
+    if (deleted && was) removedNow({ id, lineage: lin });
+    return { ok: true, deleted };
+  }
+
+  /** One row out of memory_item -> rows deleted. The FTS merge and the WAL truncate make its text leave the file now, not at a later checkpoint. */
+  function dropRow(d, id) {
     let deleted = 0;
-    let was = null;
     d.exec('BEGIN');
     try {
-      was = d.prepare("SELECT text, created_at FROM memory_item WHERE id = ? AND agent_id = ? AND kind = 'note'").get(id, AGENT_ID) || null;
       deleted = Number(d.prepare('DELETE FROM memory_item WHERE id = ? AND agent_id = ?').run(id, AGENT_ID).changes);
       if (deleted) d.exec("INSERT INTO memory_fts(memory_fts) VALUES('optimize')");
       d.exec('COMMIT');
     } catch (e) { try { d.exec('ROLLBACK'); } catch { /* report the first error */ } throw e; }
     if (deleted) d.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
-    if (deleted && was && via !== 'undo') skipTurnsAbout(d, was.text);
-    if (deleted && was) journal.record({ noteId: id, kind: 'deleted', actor: actor === 'agent' ? 'agent' : 'person', via: via === 'undo' || via === 'chat' ? via : 'panel', text: was.text, createdAt: Number(was.created_at) });
-    return { ok: true, deleted };
+    return deleted;
+  }
+
+  /** Every note (never a turn), oldest first: the tidy-up reads the whole set (list() pages by id, which a restored note's new id breaks). */
+  function notes() {
+    if (engineProblem()) return [];
+    const d = handle(false);
+    return d ? d.prepare("SELECT id, kind, text, reply, created_at FROM memory_item WHERE agent_id = ? AND kind = 'note' ORDER BY created_at ASC, id ASC").all(AGENT_ID).map(toItem) : [];
+  }
+
+  // ---------- the archive (the nightly tidy-up, memory-archive.mjs) ----------
+  const liveCopy = (d, text, createdAt) => (d ? d.prepare("SELECT id FROM memory_item WHERE agent_id = ? AND kind = 'note' AND text = ? AND created_at = ?").get(AGENT_ID, text, createdAt) : null);
+
+  /** Crash recovery, once a session: an active archive row whose note is still in memory.db (same text and time) is voided, so one copy stays. */
+  function reconcile(d) {
+    if (reconciled) return;
+    const { archived, ended } = archiveLog.state();
+    for (const [aid, row] of archived) if (!ended.has(aid) && liveCopy(d, row.text, row.createdAt)) archiveLog.markVoid(aid);
+    reconciled = true;
+  }
+
+  /**
+   * Set one note aside (the tidy-up): its row is written to the archive and flushed, then the note leaves memory.db. Notes only, never a chat
+   * turn. Journaled as the agent's, via 'tidy', with the run id. -> { ok, aid } | not_found | bad_reason.
+   */
+  function archive(id, { reason, run, into } = {}) {
+    if (!Number.isInteger(id)) return { ok: false, error: 'bad_id' };
+    if (!REASONS.includes(reason)) return { ok: false, error: 'bad_reason' };
+    if (engineProblem()) return { ok: false, error: 'unavailable' };
+    const d = handle(false);
+    const was = d ? d.prepare("SELECT text, created_at FROM memory_item WHERE id = ? AND agent_id = ? AND kind = 'note'").get(id, AGENT_ID) : null;
+    if (!was) return { ok: false, error: 'not_found' };
+    reconcile(d);
+    const createdAt = Number(was.created_at);
+    const row = archiveLog.add({ noteId: id, text: was.text, createdAt, reason, run, into });
+    dropRow(d, id);
+    journal.record({ noteId: id, kind: 'archived', actor: 'agent', via: 'tidy', text: was.text, createdAt, run: typeof run === 'string' ? run : undefined, aid: row.aid });
+    return { ok: true, aid: row.aid };
+  }
+
+  /**
+   * Put one archived note back with its exact text and created time (a new id). The note is inserted first, then the archive row is marked,
+   * so a crash between the two leaves one live copy. -> { ok, item } | not_found | already_restored.
+   */
+  function unarchive(aid) {
+    if (typeof aid !== 'string' || !aid) return { ok: false, error: 'not_found' };
+    if (engineProblem()) return { ok: false, error: 'unavailable' };
+    const d = handle(true);
+    reconcile(d);
+    const { archived, ended } = archiveLog.state();
+    const row = archived.get(aid);
+    if (!row) return { ok: false, error: 'not_found' };
+    if (ended.has(aid)) return { ok: false, error: 'already_restored' };
+    const item = insertNote(row.text, row.createdAt);
+    archiveLog.markRestored(aid, item.id);
+    journal.record({ noteId: item.id, kind: 'created', actor: 'person', via: 'undo', text: item.text, createdAt: item.createdAt, run: typeof row.run === 'string' ? row.run : undefined, aid });
+    return { ok: true, item };
+  }
+
+  /** The archived notes, newest first, and `kept`: the noteKeys of every note ever restored (the tidy-up leaves those texts alone). */
+  function archived() {
+    if (engineProblem()) return { ok: false, error: 'unavailable', items: [], kept: [] };
+    const d = handle(false);
+    if (d) reconcile(d);
+    const { archived: all, ended, restoredKeys } = archiveLog.state();
+    const items = [...all.values()].filter((r) => !ended.has(r.aid))
+      .map((r) => ({ aid: r.aid, id: r.id, text: r.text, createdAt: r.createdAt, archivedAt: r.archivedAt, reason: r.reason, run: r.run, into: r.into }))
+      .sort((a, b) => b.archivedAt - a.archivedAt);
+    return { ok: true, items, kept: [...restoredKeys] };
   }
 
   /**
@@ -459,6 +569,7 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
     const item = { id, kind: 'note', text: clean, createdAt: Number(was.created_at) };
     if (was.text === clean) return { ok: true, item, unchanged: true };
     replaceText(d, id, item.createdAt, clean);
+    removedNow({ id, lineage: lineage(id) });
     journal.record({ noteId: id, kind: 'edited', actor: how.actor, via: how.via, text: was.text, to: clean, createdAt: item.createdAt });
     return { ok: true, item, previous: was.text };
   }
@@ -480,9 +591,13 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
     return update(Number(rows[0].id), text, { actor: 'agent', via: 'chat' });
   }
 
-  /** Copies of the notes outside memory.db: the exports and any corrupt file set aside (deleteAll, an uninstall, says nothing is kept). */
+  /**
+   * Copies of the notes outside memory.db: the exports, any corrupt file set aside, the archive of the tidy-up (every archived note's text)
+   * and its run log (every merged note's text). deleteAll, an uninstall, says nothing is kept.
+   */
   function removeCopies() {
     fs.rmSync(path.join(dir, 'exports'), { recursive: true, force: true });
+    for (const name of [archiveLog.file, `${archiveLog.file}.tmp`, path.join(dir, TIDY_RUNS_FILE), path.join(dir, `${TIDY_RUNS_FILE}.tmp`)]) fs.rmSync(name, { force: true });
     let names = [];
     try { names = fs.readdirSync(dir); } catch { return; }
     for (const name of names) if (name.startsWith('memory.db.corrupt-')) fs.rmSync(path.join(dir, name), { force: true });
@@ -494,7 +609,7 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
    */
   function deleteAll() {
     const d = handle(false);
-    if (!d) { removeCopies(); journal.clear(); return { ok: true, deleted: 0 }; }
+    if (!d) { removedNow({ all: true }); removeCopies(); journal.clear(); return { ok: true, deleted: 0 }; }
     let deleted = 0;
     d.exec('BEGIN');
     try {
@@ -504,6 +619,7 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
     } catch (e) { try { d.exec('ROLLBACK'); } catch { /* report the first error */ } throw e; }
     d.exec('VACUUM');
     d.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    removedNow({ all: true }); // before removeCopies: a listener that writes beside the notes is removed with them
     removeCopies();
     journal.clear(); // the journal holds the text of every deleted note; forget-all keeps nothing
     return { ok: true, deleted };
@@ -526,6 +642,7 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
     if (!row) return { ok: false, error: 'not_found' };
     if (!row.canRevert) return { ok: false, error: 'cannot_revert', reason: row.revertUnavailableReason || 'this change cannot be undone' };
     if (engineProblem()) return { ok: false, error: 'unavailable' };
+    if (row.kind === 'archived') return typeof row.aid === 'string' ? unarchive(row.aid) : { ok: false, error: 'cannot_revert', reason: 'this change cannot be undone' };
     const d = handle(false);
     const same = (noteId) => {
       if (!d) return undefined;
@@ -550,6 +667,7 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
       const cur = d ? d.prepare("SELECT id FROM memory_item WHERE id = ? AND agent_id = ? AND kind = 'note' AND text = ? AND created_at = ?").get(row.noteId, AGENT_ID, row.to, row.createdAt) : null;
       if (!cur) return { ok: false, error: 'already_gone' };
       replaceText(d, row.noteId, row.createdAt, row.text);
+      removedNow({ id: row.noteId, lineage: lineage(row.noteId) });
       journal.record({ noteId: row.noteId, kind: 'edited', actor: 'person', via: 'undo', text: row.to, to: row.text, createdAt: row.createdAt });
       return { ok: true, item: { id: row.noteId, kind: 'note', text: row.text, createdAt: row.createdAt } };
     }
@@ -652,8 +770,12 @@ export function createMemoryNotes({ dataDir, now = Date.now, log = () => {}, loa
     'memory.update': (id, text) => update(id, text),
     'memory.correct': (match, text) => correct(match, text),
     'memory.exportFile': () => exportFile(),
+    // alpha.16 L2: the Memory tab's "Đã cất" list and its Restore (routes table docs/maus/bots-routes.json). The kept hashes stay host-side.
+    'memory.archived': () => { const r = archived(); return { ok: r.ok, items: r.items, ...(r.error ? { error: r.error } : {}) }; },
+    'memory.unarchive': (aid) => unarchive(aid),
   };
 
   // deleteAll is NOT in `handlers`: no rpc, tool or page can wipe memory (owner ruling 19-11). It stays for the tests and an uninstall.
-  return { handlers, status, setEnabled, add, addTurn, update, correct, list, remove, deleteAll, exportFile, recall, close, file };
+  // archive stays host-internal: only the tidy-up sets a note aside.
+  return { handlers, status, setEnabled, add, addTurn, update, correct, list, remove, deleteAll, exportFile, recall, close, file, notes, archive, unarchive, archived, onRemoved };
 }

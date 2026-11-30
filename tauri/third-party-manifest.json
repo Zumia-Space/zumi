@@ -56,6 +56,19 @@
       ],
       "noticeKey": "\"Arm Chair 01\" by Kirill Sannikov"
     },
+    "cc0-polyhaven-oak-veneer-01": {
+      "name": "Oak Veneer 01 texture (room-tex/oak_veneer_01/*.jpg: the talk desk of the video rooms, src/renderer/stage/talk-desk.js)",
+      "author": "Jenelle van Heerden",
+      "source": "https://polyhaven.com/a/oak_veneer_01",
+      "licence": "CC0 1.0",
+      "changes": "none (the 1k JPGs of room/assets.lock.json, copied by scripts/build-renderer.mjs after a sha256 check)",
+      "evidence": [
+        "room/assets.lock.json textures/oak_veneer_01/* (size + sha256); room/tools/fetch-assets.mjs oak_veneer_01",
+        "owner records: room-1111/ASSETS.md (CC0 1.0, Poly Haven, rows 116-118)",
+        "WebFetch of the Poly Haven page 2026-11-27: Oak Veneer 01, Jenelle van Heerden, CC0",
+        "no noticeKey: CC0 needs no credit, and THIRD_PARTY_LICENSES.md is frozen with the Kokoro pack (its zip carries the file; check-release-gate --kokoro pins it)"
+      ]
+    },
     "zumia-own-clips": {
       "name": "Built-in VRMA clips",
       "author": "Zumia Space",
@@ -107,7 +120,7 @@
       "noticeKey": "Laneboard (`vendor/laneboard/`"
     },
     "vroid-default-avatar": {
-      "name": "Default avatars zumi-default-look4.vrm and zumi-default-0910.vrm + notice",
+      "name": "Default avatars zumi-default-look4.vrm, zumi-default-look5.vrm and zumi-default-0910.vrm + notice",
       "author": "3K FOREST CO.,LTD; sample content (c) pixiv Inc.",
       "licence": "restrictive (VRoid Studio terms and sample-model conditions)",
       "evidence": [
@@ -235,6 +248,7 @@
     "models/LICENSE-zumi-default.txt": "vroid-default-avatar",
     "models/zumi-default-0910.vrm": "vroid-default-avatar",
     "models/zumi-default-look4.vrm": "vroid-default-avatar",
+    "models/zumi-default-look5.vrm": "vroid-default-avatar",
     "resources-pinned/room-v2/PIN-MANIFEST.json": "zumia-own-data",
     "resources-pinned/room-v2/layout.json": "zumia-own-data",
     "resources-pinned/room-v2/legacy/props-visible.glb": "zumia-own-room-code",
@@ -244,6 +258,9 @@
     "resources-pinned/room-v2/pose-measure.json": "zumia-own-data",
     "resources-pinned/room-v2/room.json": "zumia-own-data",
     "resources-pinned/room-v2/seat-check.json": "zumia-own-data",
+    "resources-pinned/room-cozy/room.json": "zumia-own-data",
+    "resources-pinned/room-cozy/occluders.glb": "zumia-own-room-code",
+    "assets/rooms-video/room-credits.txt": "zumia-own-data",
     "tauri/ui/app.js": "zumia-renderer-bundle",
     "tauri/ui/avatars/v4/ban-hang.svg": "zumia-own-avatars",
     "tauri/ui/avatars/v4/cham-soc-khach.svg": "zumia-own-avatars",
@@ -259,6 +276,9 @@
     "tauri/ui/avatars/v4/viet-bai.svg": "zumia-own-avatars",
     "tauri/ui/brand/zumia-mark.svg": "zumia-brand",
     "tauri/ui/chair3d/armchair-01.glb": "cc0-polyhaven-armchair-01",
+    "tauri/ui/room-tex/oak_veneer_01/oak_veneer_01_Diffuse.jpg": "cc0-polyhaven-oak-veneer-01",
+    "tauri/ui/room-tex/oak_veneer_01/oak_veneer_01_nor_gl.jpg": "cc0-polyhaven-oak-veneer-01",
+    "tauri/ui/room-tex/oak_veneer_01/oak_veneer_01_Rough.jpg": "cc0-polyhaven-oak-veneer-01",
     "tauri/ui/chair3d/gaming-chair.glb": "cc-by-4.0-kiiba-gaming-chair",
     "tauri/ui/chair3d/mesh-highback.glb": "cc-by-4.0-thethieme-office-chair",
     "tauri/ui/chair3d/mesh-office.glb": "cc-by-4.0-guillaumecrz-mesh-chair",
@@ -708,6 +728,12 @@
     "voice-modules/node_modules/phonemizer/package.json": "apache-2.0-phonemizer"
   },
   "attested": {
+    "resources-pinned/room-cozy/cozy-talk-plate.png": {
+      "source": "AI-generated image (owner-produced): frame 0 of the shipped Cozy study clip rooms-video/01-cozy-study.mp4 (sha256 a72863ba...13c8), mapped into the talk plate's 1920x1200 space; its generator is credited in the official-only assets/rooms-video/room-credits.txt that ships with it (owner ruling 03-11)",
+      "date": "2026-11-03",
+      "derivedFrom": { "file": "rooms-video/01-cozy-study.mp4", "sha256": "a72863ba002224e834aee84685d083a16bdb18d7fdfcfb563d36c0f1a44d13c8", "frame": 0, "credit": "assets/rooms-video/room-credits.txt" },
+      "sha256": "75889c6d20d130eb77d5f993b58432e915b4f98a03c2678e1bdb4c63e82f6d11"
+    },
     "resources-pinned/room-v2/B-room-plate.png": {
       "source": "AI-generated image (owner-produced)",
       "date": "2026-10-26",

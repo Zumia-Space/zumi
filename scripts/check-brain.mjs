@@ -152,6 +152,44 @@ const JOURNAL_FIXTURE = String.raw`(() => {
   m.undo = async (id) => { window.__undone.push(id); rows = rows.filter((r) => r.id !== id); return { ok: true }; };
 })();`;
 
+// alpha.16 L2: the nightly tidy-up on the Memory tab. One run (tidy-ab12cd34) merged two notes into one, set a duplicate aside and replaced one old
+// note: four archived notes, all three reasons; its journal rows (via 'tidy', run) sit among the person's own rows. undo / unarchive / run really change the
+// fixture, so the page is tested on what it shows after each click. window.__tidyCalls records every call (name and argument).
+const TIDY_FIXTURE = String.raw`(() => {
+  const m = window.__cfg.memory;
+  const RUN = 'tidy-ab12cd34';
+  const at = Date.UTC(2026, 10, 22, 20, 5);
+  window.__tidyCalls = [];
+  const log = (name, arg) => window.__tidyCalls.push(arg === undefined ? name : name + ':' + JSON.stringify(arg));
+  let archived = [
+    { aid: 'a1', id: 31, text: 'Tôi thích uống cà phê sữa đá buổi sáng', createdAt: at - 40 * 86400000, archivedAt: at, reason: 'merged', run: RUN, into: 140 },
+    { aid: 'a2', id: 37, text: 'Buổi sáng tôi hay uống cà phê sữa đá', createdAt: at - 32 * 86400000, archivedAt: at, reason: 'merged', run: RUN, into: 140 },
+    { aid: 'a3', id: 12, text: 'My manager is Tom', createdAt: at - 60 * 86400000, archivedAt: at, reason: 'superseded', run: RUN, into: 44 },
+    { aid: 'a4', id: 50, text: 'Thích áo khoác trắng', createdAt: at - 20 * 86400000, archivedAt: at, reason: 'duplicate', run: RUN, into: 22 },
+  ];
+  let runs = [{ run: RUN, at, counts: { duplicate: 1, merged: 1, superseded: 1, archived: 4 }, undoneAt: null }];
+  let notice = window.__tidyNotice === false ? null : runs[0];
+  let rows = [
+    { id: 'p1', at: at + 3600000, noteId: 118, kind: 'created', actor: 'person', via: 'panel', text: 'Robot demo on Friday', createdAt: at + 3600000, canRevert: true },
+    { id: 't5', at: at + 4, noteId: 140, kind: 'created', actor: 'agent', via: 'tidy', run: RUN, text: 'Buổi sáng tôi thích uống cà phê sữa đá', createdAt: at, canRevert: true },
+    { id: 't4', at: at + 3, noteId: 37, kind: 'archived', actor: 'agent', via: 'tidy', run: RUN, aid: 'a2', text: 'Buổi sáng tôi hay uống cà phê sữa đá', createdAt: at - 32 * 86400000, canRevert: true },
+    { id: 't3', at: at + 2, noteId: 31, kind: 'archived', actor: 'agent', via: 'tidy', run: RUN, aid: 'a1', text: 'Tôi thích uống cà phê sữa đá buổi sáng', createdAt: at - 40 * 86400000, canRevert: true },
+    { id: 't2', at: at + 1, noteId: 12, kind: 'archived', actor: 'agent', via: 'tidy', run: RUN, aid: 'a3', text: 'My manager is Tom', createdAt: at - 60 * 86400000, canRevert: true },
+    { id: 't1', at, noteId: 50, kind: 'archived', actor: 'agent', via: 'tidy', run: RUN, aid: 'a4', text: 'Thích áo khoác trắng', createdAt: at - 20 * 86400000, canRevert: true },
+    { id: 'p0', at: at - 86400000, noteId: 119, kind: 'edited', actor: 'person', via: 'panel', text: 'Uống cà phê lúc 8 giờ', to: 'Uống cà phê lúc 7 giờ', createdAt: at - 86400000, canRevert: true },
+  ];
+  m.journal = async () => ({ ok: true, items: rows });
+  m.undo = async (id) => { log('undo', id); rows = rows.filter((r) => r.id !== id); return { ok: true }; };
+  m.archived = async () => { log('archived'); return { ok: true, items: archived.slice() }; };
+  m.unarchive = async (aid) => { log('unarchive', aid); const a = archived.find((x) => x.aid === aid); if (!a) return { ok: false, error: 'already_restored' }; archived = archived.filter((x) => x.aid !== aid); return { ok: true, item: { id: 900, kind: 'note', text: a.text, createdAt: a.createdAt } }; };
+  m.tidy = {
+    status: async () => { log('status'); return { enabled: window.__tidyOn !== false, paused: false, pauseWhy: null, failures: 0, lastSlot: '2026-11-22', lastCheckedAt: at, runs: runs.length, model: true, recent: runs.map((r) => ({ ...r })), notice }; },
+    set: async (p) => { log('set', p); if (p && 'seen' in p) notice = null; if (p && 'enabled' in p) window.__tidyOn = p.enabled; return { ok: true }; },
+    run: async () => { log('run'); return { run: 'tidy-ffff0000', at: at + 7200000, ops: [], counts: { duplicate: 0, merged: 0, superseded: 0, archived: 0 }, undoneAt: null }; },
+    undo: async (run) => { log('undo-run', run); if (runs[0].undoneAt) return { ok: false, error: 'already_undone' }; runs = runs.map((r) => (r.run === run ? { ...r, undoneAt: at + 7300000 } : r)); notice = null; archived = archived.filter((a) => a.run !== run); rows = rows.filter((r) => r.via !== 'tidy'); return { ok: true, run, restored: 4, removed: [140], keptMerged: [] }; },
+  };
+})();`;
+
 function stubScript() {
   const info = { version: '0.0.0-check', packaged: true, disabledViews: [], ownerAdmin: false, boardPartition: 'persist:check', demo: false, selftest: false };
   return `(() => {
@@ -376,6 +414,105 @@ async function chromiumPart(buildDir) {
       await page.waitForFunction(() => document.querySelectorAll('#next-brain .nb-jrow').length === 2, null, { timeout: 5000 });
       ok(JSON.stringify(await page.evaluate(() => window.__undone)) === '["j1"]' && (await page.$$('#next-brain .nb-mem .nb-ai')).length === 0, 'journal: Undo calls undo(that entry) once and the mark leaves the note');
       ok(bad.length === 0, 'journal page: no console error or failed request', bad.slice(0, 3).join(' | '));
+      await page.close();
+    }
+
+    // --- alpha.16 L2: the nightly tidy-up on the Memory tab (one run's group, its Undo, the archived list, Restore, Tidy now) ---
+    {
+      const { page, bad } = await pageFor(browser, server, { board: full }, { memoryFixture: MEMORY_FIXTURE + TIDY_FIXTURE });
+      await openBrain(page, 'memory');
+      await page.waitForSelector('#next-brain .nb-tidy-group', { timeout: 5000 }).catch(() => {});
+      const calls = () => page.evaluate(() => window.__tidyCalls.slice());
+      const groups = await page.$$eval('#next-brain .nb-tidy-group', (g) => g.map((x) => ({ run: x.dataset.run, open: x.open, head: x.querySelector('summary').innerText, rows: x.querySelectorAll('.nb-jrow').length, undo: x.querySelectorAll('.nb-tidy-undo').length })));
+      ok(groups.length === 1 && groups[0].run === 'tidy-ab12cd34' && groups[0].open === false && groups[0].rows === 5 && groups[0].undo === 1, 'tidy group: the five rows of one run sit under ONE closed header with ONE "Undo this tidy-up"', JSON.stringify(groups));
+      ok(groups[0] && /Tidy-up/.test(groups[0].head) && /4 set aside/.test(groups[0].head) && /1 merged/.test(groups[0].head), 'tidy group: the header says what the run did (4 set aside, 1 merged)', groups[0] && groups[0].head);
+      const outside = await page.$$eval('#next-brain .nb-journal > .nb-list > .nb-jrow', (r) => r.map((x) => x.dataset.journal));
+      ok(outside.join() === 'p1,p0', 'tidy group: the person\'s own rows stay outside the group, in time order around it', outside.join());
+      const order = await page.$$eval('#next-brain .nb-journal > .nb-list > *', (r) => r.map((x) => x.dataset.journal || x.dataset.run));
+      ok(order.join() === 'p1,tidy-ab12cd34,p0', 'tidy group: the group sits where its newest row falls in the journal', order.join());
+      await page.click('#next-brain .nb-tidy-group > summary', { timeout: 3000 }).catch(() => {});
+      const opened = await page.$$eval('#next-brain .nb-tidy-group .nb-jrow', (r) => r.map((x) => x.innerText.replace(/\s+/g, ' ')));
+      ok(await page.evaluate(() => Boolean(document.querySelector('#next-brain .nb-tidy-group') && document.querySelector('#next-brain .nb-tidy-group').open)) && opened.length === 5 && opened.filter((x) => /Set aside/.test(x)).length === 4 && /Night tidy-up/.test(opened[0]) && /Added/.test(opened[0]), 'tidy group: opening it shows each change: the merged note added and four notes set aside, by the night tidy-up', JSON.stringify(opened));
+      if (shotsDir) {
+        fs.mkdirSync(shotsDir, { recursive: true });
+        await page.evaluate(() => { const g = document.querySelector('#next-brain .nb-tidy-group'); if (g) g.scrollIntoView({ block: 'center' }); });
+        await page.screenshot({ path: path.join(shotsDir, 'memory-tidy-group-open-dark-en-1296.png') });
+      }
+      // the archived list
+      const filterText = async () => page.$eval('#next-brain [data-kind="archived"]', (b) => b.textContent).catch(() => '');
+      ok(await filterText() === 'Set aside (4)', 'archived filter: the button counts what is set aside', await filterText());
+      await page.click('#next-brain [data-kind="archived"]', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      const arch = await page.$$eval('#next-brain .nb-archived', (r) => r.map((x) => ({ aid: x.dataset.aid, chip: x.querySelector('.nb-chip').textContent, text: x.querySelector('.nb-text').textContent, restore: x.querySelectorAll('.nb-restore').length })));
+      ok(arch.length === 4 && arch.every((x) => x.restore === 1) && (await page.$$('#next-brain .nb-mem:not(.nb-archived)')).length === 0, 'archived filter: four rows, each with one Restore, and no saved note mixed in', JSON.stringify(arch));
+      ok(['Merged', 'Replaced by a newer note', 'Duplicate'].every((c) => arch.some((x) => x.chip === c)), 'archived filter: each row says why it was set aside (all three reasons)', JSON.stringify(arch.map((x) => x.chip)));
+      ok(await page.$eval('#next-brain [data-kind="archived"]', (b) => b.getAttribute('aria-pressed')).catch(() => '') === 'true', 'archived filter: the button reads pressed');
+      ok(await page.evaluate(() => getComputedStyle(document.querySelector('#next-brain .nb-more')).display) === 'none', 'archived filter: no Show more (the list is one read); a hidden Show more is not drawn (base bug: .nb-more display:block beat [hidden])');
+      if (shotsDir) { await page.evaluate(() => document.querySelector('#next-brain .nb-body').scrollTo(0, 0)); await page.screenshot({ path: path.join(shotsDir, 'memory-archived-dark-en-1296.png') }); }
+      await page.click('#next-brain .nb-archived[data-aid="a3"] .nb-restore', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(200);
+      const c1 = await calls();
+      ok(c1.filter((x) => x.startsWith('unarchive')).join() === 'unarchive:"a3"' && (await page.$$('#next-brain .nb-archived')).length === 3 && await filterText() === 'Set aside (3)', 'Restore calls unarchive(that note) once; the row leaves and the count drops', JSON.stringify(c1));
+      ok(/Note restored/.test(await page.$eval('#next-brain .nb-mem-status', (e) => e.textContent)), 'Restore says so in the status line');
+      // undo the whole run from its header
+      await page.click('#next-brain [data-kind="all"]', { timeout: 3000 }).catch(() => {});
+      await page.waitForSelector('#next-brain .nb-tidy-undo', { timeout: 3000 }).catch(() => {});
+      await page.click('#next-brain .nb-tidy-undo', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(250);
+      const c2 = await calls();
+      ok(c2.filter((x) => x.startsWith('undo-run')).join() === 'undo-run:"tidy-ab12cd34"', 'Undo this tidy-up calls tidy.undo(that run) once', JSON.stringify(c2));
+      ok(/Tidy-up undone: 4 notes are back/.test(await page.$eval('#next-brain .nb-mem-status', (e) => e.textContent)) && (await page.$$('#next-brain .nb-tidy-undo')).length === 0, 'after the undo: the status line says how many came back and no Undo is left', await page.$eval('#next-brain .nb-mem-status', (e) => e.textContent));
+      // archived list empty state
+      await page.click('#next-brain [data-kind="archived"]', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      ok(await filterText() === 'Set aside (0)' && /Nothing set aside/.test(await page.$eval('#next-brain .nb-list .nb-empty', (e) => e.textContent).catch(() => '')), 'archived filter: the empty state says nothing is set aside and what will show here');
+      // Tidy now
+      await page.click('#next-brain .nb-tidy-run', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(200);
+      const c3 = await calls();
+      ok(c3.filter((x) => x === 'run').length === 1 && /Nothing to tidy/.test(await page.$eval('#next-brain .nb-mem-status', (e) => e.textContent)), 'Tidy now calls tidy.run() once and says what it did', JSON.stringify(c3));
+      ok(bad.length === 0, 'tidy page: no console error or failed request', bad.slice(0, 3).join(' | '));
+      await page.close();
+    }
+    // --- alpha.16 L2: the chat line, shown once in the chat block the next time the Zumi tab shows ---
+    {
+      const { page, bad } = await pageFor(browser, server, { board: full }, { memoryFixture: MEMORY_FIXTURE + TIDY_FIXTURE });
+      await page.waitForSelector('#tidy-line:not([hidden])', { timeout: 5000 }).catch(() => {});
+      const line = await page.evaluate(() => { const l = document.getElementById('tidy-line'); return l ? { hidden: l.hidden, inComposer: Boolean(l.closest('footer.composer')), text: l.innerText.replace(/\s+/g, ' '), buttons: [...l.querySelectorAll('button')].map((b) => b.textContent) } : null; });
+      ok(line && !line.hidden && line.inComposer && /Last night Zumi tidied your memory: 4 set aside, 1 merged/.test(line.text) && line.buttons.join() === 'View,Undo', 'chat line: one line in the chat block (not under the 3D room) with View and Undo', JSON.stringify(line));
+      const c0 = await page.evaluate(() => window.__tidyCalls.slice());
+      ok(c0.filter((x) => x.startsWith('set:')).join() === 'set:{"seen":"tidy-ab12cd34"}', 'chat line: marked seen once, so it shows once', JSON.stringify(c0));
+      if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'chat-tidy-line-dark-en-1296.png') });
+      await page.click('#tidy-line button[data-act="undo"]', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(200);
+      const after = await page.evaluate(() => ({ calls: window.__tidyCalls.slice(), text: (document.getElementById('tidy-line') || {}).innerText || '', buttons: document.querySelectorAll('#tidy-line button:not([hidden])').length }));
+      ok(after.calls.filter((x) => x.startsWith('undo-run')).join() === 'undo-run:"tidy-ab12cd34"' && /Tidy-up undone/.test(after.text) && after.buttons === 0, 'chat line: Undo calls tidy.undo(run) once and the line says it is undone', JSON.stringify(after));
+      ok(bad.length === 0, 'chat line page: no console error or failed request', bad.slice(0, 3).join(' | '));
+      await page.close();
+      const second = await pageFor(browser, server, { board: full }, { memoryFixture: 'window.__tidyNotice = false;' + MEMORY_FIXTURE + TIDY_FIXTURE });
+      await second.page.waitForTimeout(600);
+      ok(await second.page.evaluate(() => { const l = document.getElementById('tidy-line'); return !l || l.hidden; }), 'chat line: no notice (seen, or a run that changed nothing) shows no line');
+      await second.page.click('.tab[data-next="brain"]');
+      await second.page.close();
+      const third = await pageFor(browser, server, { board: full }, { memoryFixture: MEMORY_FIXTURE + TIDY_FIXTURE });
+      await third.page.waitForSelector('#tidy-line:not([hidden])', { timeout: 5000 }).catch(() => {});
+      await third.page.click('#tidy-line button[data-act="view"]', { timeout: 3000 }).catch(() => {});
+      await third.page.waitForTimeout(400);
+      ok(await third.page.evaluate(() => { const c = document.getElementById('next-brain'); const t = document.querySelector('#next-brain .nb-tab[data-tab="memory"]'); return Boolean(c && !c.hidden && t && t.getAttribute('aria-selected') === 'true'); }), 'chat line: View opens Brain on the Memory tab');
+      await third.page.close();
+    }
+    // --- alpha.16 L2: the same Memory tab group in the light theme (the Fable pass shots) ---
+    if (shotsDir) {
+      const { page } = await pageFor(browser, server, { board: full }, { memoryFixture: "try { localStorage.setItem('zumi.theme', 'white'); } catch {}" + MEMORY_FIXTURE + TIDY_FIXTURE });
+      await openBrain(page, 'memory');
+      await page.waitForSelector('#next-brain .nb-tidy-group', { timeout: 5000 }).catch(() => {});
+      await page.click('#next-brain .nb-tidy-group > summary', { timeout: 3000 }).catch(() => {});
+      await page.evaluate(() => { const g = document.querySelector('#next-brain .nb-tidy-group'); if (g) g.scrollIntoView({ block: 'center' }); });
+      await page.screenshot({ path: path.join(shotsDir, 'memory-tidy-group-open-light-en-1296.png') });
+      await page.click('#next-brain [data-kind="archived"]', { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      await page.evaluate(() => document.querySelector('#next-brain .nb-body').scrollTo(0, 0));
+      await page.screenshot({ path: path.join(shotsDir, 'memory-archived-light-en-1296.png') });
       await page.close();
     }
 

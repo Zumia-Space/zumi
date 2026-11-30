@@ -84,7 +84,9 @@ export function createBoardReader({
     if (bridge.ok) return bridge;
     if (!mirror) return bridge; // public build, or an owner build with no/invalid mirror configured: unchanged
     log(`board-reader: bridge unavailable (${bridge.reason}), trying the local mirror`);
-    return fetchFromMirror();
+    const m = await fetchFromMirror();
+    // T-31-DESK (CONTRACT-DESK 1.3): when the mirror fails too, the reason is the bridge's own (the mirror's 401 told the owner nothing).
+    return m.ok ? m : bridge;
   }
 
   async function refresh() {

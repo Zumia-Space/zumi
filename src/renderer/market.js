@@ -117,7 +117,8 @@ export function initMarket({ zumi, openTab, pickers, onBoardTab = () => {} }) {
   const rows = () => buildRows({ market, rooms: pickers.rooms(), models: pickers.models(), tr: t, lang: getLocale() });
   const size = (r) => (r.bytes ? (r.modelBytes ? t('market.meta.sizes', { runtime: mb(r.bytes), model: mb(r.modelBytes) }) : mb(r.bytes)) : null);
 
-  async function act(r, fn) {
+  // kind: 'install' puts an installed room on the stage (below); anything else only re-reads.
+  async function act(r, fn, kind = null) {
     errors.delete(r.id);
     paint();
     let res;
@@ -125,10 +126,15 @@ export function initMarket({ zumi, openTab, pickers, onBoardTab = () => {} }) {
     if (!res || !res.ok) errors.set(r.id, t(`market.err.${(res && res.code) || 'install_failed'}`));
     else if (res.restartNeeded) errors.set(r.id, t('market.err.restart_needed'));
     // A room pack that arrived (or left) changes what the stage can show: the stage re-reads its rooms now, no restart.
-    if (res && res.ok && r.kind === 'room' && pickers.roomsChanged) { try { await pickers.roomsChanged(); } catch (e) { console.error('market: room refresh failed', e); } }
+    if (res && res.ok && r.kind === 'room' && pickers.roomsChanged) { try { await pickers.roomsChanged(r.id); } catch (e) { console.error('market: room refresh failed', e); } }
+    // OSS-02 0.3.9 (owner 28-11): an installed room goes on the stage at once, through the stage picker's own switch, after the rooms
+    // were re-read and repainted above (gate C11). Night City is the painted room itself: its scene is 'current'.
+    if (res && res.ok && kind === 'install' && r.kind === 'room' && r.activates && pickers.use) {
+      try { pickers.use('room', r.activates === 'default-v2' ? 'current' : r.activates); } catch (e) { console.error('market: room switch failed', e); }
+    }
     await refresh();
   }
-  const install = (r) => act(r, () => zumi.market.install(r.id));
+  const install = (r) => act(r, () => zumi.market.install(r.id), 'install');
 
   /** The one action of a card (and the head of the detail panel): a button, a progress bar, or a status in words. */
   function control(r) {

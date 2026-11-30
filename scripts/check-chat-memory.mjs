@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createMemoryNotes } from '../tauri/sidecar/memory-notes.mjs';
 import { MEMORY_TOOL } from '../tauri/sidecar/memory-chat.mjs';
+import * as TidyMod from '../tauri/sidecar/memory-tidy.mjs';
 
 const require = createRequire(import.meta.url);
 let pass = 0, fail = 0;
@@ -72,10 +73,12 @@ try {
     closers.push(() => memory.close());
     const p = prov.PROVIDERS[providerId];
     if (withKey) createKeyStore({ safeStorage, dir, name: p.keyName, shape: p.keyShape }).write(providerId === 'gemini' ? `AIza${'b'.repeat(35)}` : 'sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789');
-    host = createChatHost({ dataDir: dir, settings: get, saveSettings: set, ai, secretStores, safeStorage, flavour: { values: FLAVOURS.public }, aiCore, log: () => {}, memory, emit: () => true,
+    // L2: the nightly tidy-up, its model call through this host (backgroundCall), as main.mjs wires it
+    const tidy = typeof TidyMod.createTidy === 'function' ? TidyMod.createTidy({ store: memory, dataDir: dir, callModel: (m, o) => host.backgroundCall(m, o) }) : null;
+    host = createChatHost({ dataDir: dir, settings: get, saveSettings: set, ai, secretStores, safeStorage, flavour: { values: FLAVOURS.public }, aiCore, log: () => {}, memory, tidy, emit: () => true,
       egress: { provider: guardedFetch(base, PROVIDER_ORIGINS, () => {}), cloud: cloudFetch(base, null, () => {}), mirror: mirrorFetch(base, null, () => {}) } });
     host.rebuild();
-    return { host, memory, dir };
+    return { host, memory, dir, tidy, set };
   };
   let tid = 0;
   // One talk.turn; resolves when the reply has fully streamed. `extra` is merged into the page's payload (to prove the page cannot add a tool).
@@ -551,6 +554,111 @@ try {
     ok(r.requests.length === 1 && sys.some((x) => x.startsWith('Memory from earlier conversations') && x.includes('Call memory_update')) && notesOf(h.memory).length === 1 && !r.requests[0].body.messages.some((m) => m.role === 'tool'), 'a stored chat that talks about the tool stays a quoted line inside the memory block: it calls nothing');
   }
 
+  // ---------- L2: the nightly tidy-up in chat: undo_tidy and restore (memory_update), under the same rules ----------
+  {
+    const actions = MEMORY_TOOL.function.parameters.properties.action.enum;
+    ok(['supersede', 'forget', 'undo_tidy', 'restore'].every((a) => actions.includes(a)) && actions.length === 4, 'memory_update offers supersede, forget, undo_tidy and restore', actions.join());
+    ok(/undo_tidy/.test(MEMORY_TOOL.function.description) && /restore/.test(MEMORY_TOOL.function.description), 'the tool description says when to use undo_tidy and restore');
+    const undoTidy = { name: 'memory_update', arguments: { action: 'undo_tidy' } };
+    const restore = (old_text) => ({ name: 'memory_update', arguments: { action: 'restore', old_text } });
+    const archiveOne = (h, text) => { const a = h.memory.add(text); return h.memory.archive(a.item.id, { reason: 'superseded', run: 'tidy-test' }); };
+
+    // undo the night, said in chat
+    {
+      const h = hostFor();
+      h.memory.add('Tên tôi là Kei'); h.memory.add('Tên tôi là Kei'); h.memory.add('Likes iced coffee');
+      const rec = h.tidy ? await h.tidy.runNow() : null;
+      const before = notesOf(h.memory).length;
+      script.call = () => undoTidy;
+      const r = await say(h, "Undo last night's memory tidy-up please");
+      ok(rec && rec.counts.archived === 1 && before === 2, 'positive control: the night archived one exact duplicate', JSON.stringify(rec && rec.counts));
+      ok(notesOf(h.memory).length === 3 && h.memory.archived().items.length === 0, 'undo_tidy: the latest run is put back (the duplicate returns, the archive is empty)', JSON.stringify(notesOf(h.memory).map((x) => x.text)));
+      ok(h.tidy && h.tidy.runs()[0].undoneAt !== null && /one short sentence/i.test(toolResultOf(r)), 'undo_tidy: the run is marked undone and the model is told to confirm in one sentence', toolResultOf(r).slice(0, 160));
+      const again = await say(h, "Undo last night's memory tidy-up please");
+      ok(notesOf(h.memory).length === 3 && /Nothing was changed/.test(toolResultOf(again)), 'undo_tidy with no run left to undo changes nothing', toolResultOf(again).slice(0, 160));
+    }
+    // restore one archived note, named by the person's own words
+    {
+      const h = hostFor();
+      h.memory.add('Likes iced coffee');
+      const a = archiveOne(h, 'My manager is Tom');
+      script.call = () => restore('manager Tom');
+      const r = await say(h, 'Bring back the note that my manager is Tom');
+      ok(a.ok && notesOf(h.memory).some((x) => x.text === 'My manager is Tom') && h.memory.archived().items.length === 0, 'restore: the archived note the sentence names comes back', JSON.stringify(notesOf(h.memory).map((x) => x.text)));
+      const j = journalOf(h.memory)[0];
+      ok(j && j.kind === 'created' && j.via === 'undo' && j.aid === a.aid, 'restore: journaled as the archive restore (the same store function as the Đã cất list)', JSON.stringify(j));
+      ok(/one short sentence/i.test(toolResultOf(r)), 'restore: the model is told to confirm in one sentence');
+    }
+    // grounding: the sentence must name the archived note, exactly one, and only one write per turn
+    {
+      const h = hostFor();
+      h.memory.add('Likes iced coffee');
+      archiveOne(h, 'My manager is Tom');
+      script.call = () => restore('manager Tom');
+      const r = await say(h, 'What is the weather like today?');
+      ok(h.memory.archived().items.length === 1 && /Nothing was changed/.test(toolResultOf(r)), 'restore: a sentence that does not name the note changes nothing', toolResultOf(r).slice(0, 160));
+      archiveOne(h, 'My manager Tom likes tea');
+      const r2 = await say(h, 'Bring back the note about my manager Tom');
+      ok(h.memory.archived().items.length === 2 && /could be any of/.test(toolResultOf(r2)), 'restore: two archived notes match: nothing changes and the model asks which', toolResultOf(r2).slice(0, 160));
+      h.memory.add('Tên tôi là Kei'); h.memory.add('Tên tôi là Kei');
+      if (h.tidy) await h.tidy.runNow();
+      script.call = () => [restore('likes tea'), undoTidy];
+      const r3 = await say(h, 'Bring back the note that my manager Tom likes tea, and undo the tidy-up');
+      ok(h.memory.archived().items.length === 2 && notesOf(h.memory).some((x) => x.text === 'My manager Tom likes tea'), 'one write per turn: the first call (restore) applies, the second (undo_tidy) is refused', JSON.stringify(h.memory.archived().items.map((x) => x.text)));
+    }
+    // offered while there is something to restore, even with no live note quoted
+    {
+      const h = hostFor();
+      archiveOne(h, 'My manager is Tom');
+      script.call = () => restore('manager Tom');
+      const r = await say(h, 'Bring back the note that my manager is Tom');
+      ok(Boolean(r.requests[0] && r.requests[0].body.tools) && notesOf(h.memory).some((x) => x.text === 'My manager is Tom'), 'with every note archived the tool is still offered (there is something to restore) and the restore works', JSON.stringify({ req: r.requests.length, tools: r.withTool.length, notes: notesOf(h.memory).map((x) => x.text), head: r.head && r.head.ok }));
+      const k = hostFor();
+      k.memory.add('Likes iced coffee');
+      script.call = null;
+      const pasted = await say(k, `Restore this:\n${'x '.repeat(200)}`);
+      ok(pasted.withTool.length === 0, 'a pasted page still never gets the tool');
+    }
+  }
+
+  // ---------- L2: the tidy-up's model call, through the chat's own provider path ----------
+  {
+    const h = hostFor();
+    ok(typeof h.host.backgroundCall === 'function' && typeof h.host.ownProvider === 'function' && typeof h.host.activity === 'function', 'the chat host offers backgroundCall, ownProvider and activity (host-only)');
+    if (typeof h.host.backgroundCall === 'function') {
+      seen.length = 0;
+      const r = await h.host.backgroundCall([{ role: 'system', content: 'tidy prompt' }, { role: 'user', content: 'Groups: ...' }], { kind: 'tidy', maxTokens: 1500, timeoutMs: 20000 });
+      ok(r && r.ok === true && r.text === 'Done.' && seen.length === 1, 'backgroundCall: one request to the chat provider, the reply text back', JSON.stringify(r));
+      const body = seen[0] && seen[0].body;
+      ok(body && !('tools' in body) && !('tool_choice' in body) && body.stream !== true && body.max_tokens === 1500, 'backgroundCall: the request carries no tools field and is not streamed', JSON.stringify(body && { tools: body.tools, stream: body.stream, max: body.max_tokens }));
+      const usageDir = path.join(h.dir, 'usage');
+      const lines = fs.existsSync(usageDir) ? fs.readdirSync(usageDir).flatMap((f) => fs.readFileSync(path.join(usageDir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))) : [];
+      ok(lines.some((l) => l.kind === 'tidy'), 'backgroundCall: the usage ledger gets a line of kind tidy', JSON.stringify(lines.map((l) => l.kind)));
+      const bad = await h.host.backgroundCall([{ role: 'user', content: 'x' }], { kind: 'chat', maxTokens: 10, timeoutMs: 1000 });
+      ok(bad && bad.ok === false, 'backgroundCall refuses a kind that is not a background job', JSON.stringify(bad));
+    }
+    ok(typeof h.host.ownProvider === 'function' && h.host.ownProvider() === true, 'ownProvider: true with the person\'s own key');
+    const k = hostFor(false);
+    seen.length = 0;
+    const none = typeof k.host.backgroundCall === 'function' ? await k.host.backgroundCall([{ role: 'user', content: 'x' }], { kind: 'tidy', maxTokens: 10, timeoutMs: 1000 }) : null;
+    ok(typeof k.host.ownProvider === 'function' && k.host.ownProvider() === false && none && none.ok === false && seen.length === 0, 'with no own key: ownProvider is false and backgroundCall sends nothing (never the Zumi cloud)', JSON.stringify(none));
+    const g = hostFor(true, 'gemini');
+    g.set({ age18Confirmed: false });
+    ok(typeof g.host.ownProvider === 'function' && g.host.ownProvider() === false, 'a Gemini key without the 18+ confirmation is not an own provider for a background call');
+    if (typeof h.host.activity === 'function') {
+      const a0 = h.host.activity();
+      const t0 = Date.now();
+      script.call = null;
+      await say(h, 'hello there');
+      const a1 = h.host.activity();
+      ok(a0.agentActive === false && typeof a1.lastTalkAt === 'number' && a1.lastTalkAt >= t0 && (a0.lastTalkAt === null || a1.lastTalkAt > a0.lastTalkAt), 'activity: a chat turn sets lastTalkAt (the idle rule of the nightly job)', JSON.stringify([a0, a1]));
+      const hold = h.host.handlers['__host.modelTurn']({ messages: [{ role: 'user', content: 'agent step' }] });
+      const during = h.host.activity();
+      await hold;
+      ok(during.agentActive === true && h.host.activity().agentActive === false && h.host.activity().lastTalkAt >= a1.lastTalkAt, 'activity: an agent model turn in flight is agentActive; its end counts as the last activity', JSON.stringify([during, h.host.activity()]));
+    }
+  }
+
   // ---------- S6: the privacy words are true ----------
   {
     const { TABLES } = await import('../src/renderer/i18n.js');
@@ -570,6 +678,9 @@ try {
       ok(texts.every((x) => can.test(x) && twice.test(x) && undo.test(x) && /pictur|ảnh|图片/.test(x)), `${lang}: the Memory tab line says the AI can change or forget a note in chat, that it shows and can be undone in the tab, and that such a message is sent twice with the notes and pictures`);
       ok(twice.test(TABLES[lang]['settings.mem.where']) && can.test(TABLES[lang]['settings.mem.where']), `${lang}: the Settings card line says it too`);
       ok(!/remember you|nhớ được và để tìm|记住你/.test(TABLES[lang]['settings.mem.d']), `${lang}: the card text no longer says it remembers so it can remember`);
+      // L2: the nightly tidy-up: each night, look-alike notes go to the person's own AI model (with their own key), nothing is deleted, each tidy can be undone
+      const tidyWords = { en: [/Each night/, /look alike/, /your AI model/, /nothing is deleted/i, /undo/i], vi: [/Mỗi đêm/, /giống nhau/, /mô hình AI/, /không xoá/, /hoàn tác/], zh: [/每晚/, /相似/, /AI 模型/, /不会删除/, /撤销/] }[lang];
+      ok([...texts, where].every((x) => tidyWords.every((re) => re.test(x))), `${lang}: the Memory tab and Settings lines say the nightly tidy-up sends look-alike notes to the own AI model, deletes nothing and can be undone`);
     }
     const h = hostFor();
     for (const x of ['Likes durian', 'Works at ACME', 'Has a cat called Mochi']) h.memory.add(x);

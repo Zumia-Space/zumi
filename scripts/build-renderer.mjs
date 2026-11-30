@@ -1,5 +1,6 @@
 // Bundles the renderer (three.js + three-vrm, no CDN at runtime) and copies static files + gesture data.
 import { build } from 'esbuild';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,55 @@ fs.mkdirSync(path.join(out, 'speech'), { recursive: true });
 fs.writeFileSync(path.join(out, 'next-ui.json'), `${JSON.stringify({ nextUi })}\n`);
 
 
+// T-31-DESK alpha.19: the video rooms run the 3D room's seated controller (src/renderer/room/video-seated.js imports 'zumi-room-seated').
+// room/ is owner-only source (scripts/lib/zumi-only.cjs), so that module is room/src's seated.js + motion-director.js where room/ is in
+// the tree (the owner build), and an inert stub where it is not (a public source build, the scratch copies some checks build): the
+// renderer never needs room/ to build, and a public build carries none of it. A package room/src imports (three) resolves as the app's
+// own copy: from room/src it would find a dev tree's room/node_modules first and bundle a second three.js (+300 KB, two of every class).
+// OSS-02 0.3.9 (plan 4d, GATE-REV2 C5/C7): the official installer is built in CI from the PUBLIC source, so its room/src files come from
+// the private asset repo (scripts/fetch-official-assets.mjs copies them to these same paths). ZUMI_BUILD_FLAVOUR (tauri/build.ps1 -Flavour)
+// decides: public = always the inert stub, even where room/ exists; official = the real controller or NO build (never the stub silently);
+// unset or any other value = as before (the real one where room/ is in the tree). ZUMI_ROOM_DIR is a test seam for the room folder.
+const buildFlavour = process.env.ZUMI_BUILD_FLAVOUR || null;
+const roomDir = path.resolve(process.env.ZUMI_ROOM_DIR || path.join(root, 'room')) + path.sep;
+const roomOnDisk = fs.existsSync(path.join(roomDir, 'src', 'seated.js')) && fs.existsSync(path.join(roomDir, 'src', 'motion-director.js'));
+const roomSeated = buildFlavour !== 'public' && roomOnDisk;
+if (buildFlavour === 'official' && !roomSeated) {
+  throw new Error(`build-renderer: an official build needs the video-room seated controller (${path.join(roomDir, 'src', 'seated.js')} + motion-director.js, fetched from the official assets); refusing to ship the inert stub`);
+}
+const fwd = (p) => p.split(path.sep).join('/');
+// alpha.19.1: the talk desk (stage/talk-desk.js) wears the 3D room's oak veneer, as in the model lab the owner approved. With room/ in the tree
+// and its fetched assets matching room/assets.lock.json (CC0, the Room pack's own files), the three maps are copied next to the bundle
+// (room-tex/) and DESK_TEX names that folder; otherwise DESK_TEX is null and the desk falls back to talk-desk.js's flat oak colour.
+const DESK_TEX_FILES = ['oak_veneer_01_Diffuse.jpg', 'oak_veneer_01_nor_gl.jpg', 'oak_veneer_01_Rough.jpg'].map((f) => `textures/oak_veneer_01/${f}`);
+function copyDeskTex() {
+  if (!roomSeated) return null;
+  const lockFile = path.join(roomDir, 'assets.lock.json'), assets = path.join(roomDir, 'public', 'assets');
+  if (!fs.existsSync(lockFile) || !DESK_TEX_FILES.every((f) => fs.existsSync(path.join(assets, f)))) return null;
+  const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')).files || {};
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  const bad = DESK_TEX_FILES.filter((f) => !lock[f] || sha(path.join(assets, f)) !== lock[f].sha256);
+  if (bad.length) throw new Error(`build-renderer: room/public/assets ${bad.join(', ')} differ from room/assets.lock.json (the approved look); re-fetch the room assets`);
+  for (const f of DESK_TEX_FILES) { const d = path.join(out, 'room-tex', path.relative('textures', f)); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(path.join(assets, f), d); }
+  return 'room-tex';
+}
+const deskTex = copyDeskTex();
+const roomSeatedPlugin = {
+  name: 'zumi-room-seated',
+  setup(b) {
+    b.onResolve({ filter: /^zumi-room-seated$/ }, () => ({ path: 'zumi-room-seated', namespace: 'zumi-room' }));
+    b.onLoad({ filter: /.*/, namespace: 'zumi-room' }, () => ({
+      resolveDir: src, loader: 'js',
+      contents: roomSeated
+        ? `globalThis.ROOM_SEATED_ID = "official";\nexport const ROOM_SEATED = true;\nexport const DESK_TEX = ${JSON.stringify(deskTex)};\nexport { createSeatedRig } from ${JSON.stringify(fwd(path.join(roomDir, 'src', 'seated.js')))};\nexport { createMotionDirector } from ${JSON.stringify(fwd(path.join(roomDir, 'src', 'motion-director.js')))};\n`
+        : 'export const ROOM_SEATED = false;\nexport const DESK_TEX = null;\nexport const createSeatedRig = null;\nexport const createMotionDirector = null;\n',
+    }));
+    b.onResolve({ filter: /^[^./]/ }, (a) => (a.importer.startsWith(roomDir) && a.pluginData !== 'app' ? b.resolve(a.path, { kind: a.kind, resolveDir: src, pluginData: 'app' }) : undefined));
+  },
+};
+
 const bundle = await build({
+  plugins: [roomSeatedPlugin],
   entryPoints: [path.join(src, 'app.js')],
   outfile: path.join(out, 'app.js'),
   bundle: true,
@@ -81,4 +130,4 @@ fs.mkdirSync(path.join(out, 'avatars', 'v4'), { recursive: true });
 for (const f of fs.readdirSync(adir).filter((x) => x.endsWith('.svg'))) fs.copyFileSync(path.join(adir, f), path.join(out, 'avatars', 'v4', f));
 
 const kb = (f) => (fs.statSync(path.join(out, f)).size / 1024).toFixed(0);
-console.log(`renderer built -> ${path.relative(root, out)} (app.js ${kb('app.js')} KB, next UI ${nextUi ? 'ON' : 'off'})`);
+console.log(`renderer built -> ${path.relative(root, out)} (app.js ${kb('app.js')} KB, next UI ${nextUi ? 'ON' : 'off'}, video-room seated controller ${roomSeated ? 'ON' : buildFlavour === 'public' ? 'off: public flavour' : 'off: no room/'}, talk desk ${deskTex ? 'oak veneer' : 'flat colour'})`);

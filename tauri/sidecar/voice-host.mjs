@@ -72,14 +72,15 @@ const OFF_STATE = { state: 'off', phase: null, loaded: 0, total: 0, error: null 
  * @param {{ dataDir: string, settings: () => object, saveSettings: (patch: object) => object,
  *           secretStores: () => Promise<object>, flavour?: { values: object },
  *           ttsFetchFor: (providerId: string) => (url: string, init?: object) => Promise<any>,
- *           isLiveSay?: (sayId: string) => boolean, takeLiveReply?: (turnId: string) => object|null,
+ *           isLiveSay?: (sayId: string) => boolean, liveSayLang?: (sayId: string) => string|null,
+ *           takeLiveReply?: (turnId: string) => object|null,
  *           emit?: (channel: string, payload: unknown) => boolean,
  *           kokoroFactory?: (o: object) => object, localTtsFactory?: (o: object) => object,
  *           voiceStateOverride?: (() => object)|null, log?: (m: string) => void }} o
  */
 export function createVoiceHost({
   dataDir, settings, saveSettings, secretStores, flavour, ttsFetchFor,
-  isLiveSay = () => false, takeLiveReply = () => null, emit = () => false, prefetch = true,
+  isLiveSay = () => false, liveSayLang = () => null, takeLiveReply = () => null, emit = () => false, prefetch = true,
   kokoroFactory = (o) => createKokoroTts({ ...o, workerFactory: createKokoroWorker, idleUnloadMs: VOICE_IDLE_UNLOAD_MS }), localTtsFactory = (o) => createLocalTts(o),
   voiceStateOverride = null, cloud = () => null,
   log = () => {},
@@ -161,6 +162,7 @@ export function createVoiceHost({
     kokoro: () => kokoro,
     cloud,
     isLiveSay,
+    liveSayLang,
     takeLiveReply,
     // The Electron E2E env hooks are test-harness-only and have no meaning in the preview: force them off so a stale
     // variable cannot force a literal TTS failure on a real cloud provider.

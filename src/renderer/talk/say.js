@@ -146,14 +146,37 @@ export function createSay({ zumi, speech, library = null, engine = null, isBusy 
     } catch { /* a gesture is garnish; the line was already delivered */ }
   }
 
+  // T-31-DESK speech cut (anh 25-11): lines are QUEUED, one at a time, in arrival order. Before, two lines that both passed the busy guard
+  // before either owned playback both reached speech.play(), whose stop() cut the first (scripts/check-speech-cut.mjs 4). A line now starts
+  // only after the previous one's deliver() returned (its audio ended); a chat reply still wins (isBusy -> 'busy', main re-holds a P1 line).
+  const queue = [];        // { line, done }
+  let pumping = false;
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    while (queue.length) {
+      const { line, done } = queue.shift();
+      try { await deliver(line); } catch { /* deliver acks its own failures */ }
+      done();
+    }
+    pumping = false;
+  }
   function onSay(line) {
     if (!line || typeof line.sayId !== 'string') return Promise.resolve();
-    return deliver(line).catch(() => {});
+    return new Promise((done) => { queue.push({ line, done }); pump(); });
+  }
+  /** Mute: the lines still waiting are handed back unspoken ('muted'), never played after the click. */
+  function dropQueued() {
+    for (const { line, done } of queue.splice(0)) {
+      try { Promise.resolve(talk.sayAck(line.sayId, false, 'muted')).catch(() => {}); } catch { /* the ack is best effort */ }
+      done();
+    }
   }
 
   // ---------- mute ----------
   /** Stop the line this module is delivering, if any. Never touches a reply (PLAN 5.2). */
   function stopOwn() {
+    dropQueued();
     if (current) current.cancelled = true;
     if (owns) { try { speech.stop(); } catch { /* nothing playing */ } owns = false; }
     if (subtitleTimer) { clearTimer(subtitleTimer); subtitleTimer = null; ui.hideLine(); }
@@ -207,6 +230,13 @@ export function createSay({ zumi, speech, library = null, engine = null, isBusy 
   };
 }
 
+/** Fable A15 MF-2: one sentence, one place. True when a front-desk bubble on screen already carries `text` (then no subtitle under the room). */
+function deskCarries($, text) {
+  const flat = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const box = $('desk-bubbles');
+  return Boolean(box && !box.hidden && [...box.querySelectorAll('.desk-say')].some((e) => flat(e.textContent) === flat(text)));
+}
+
 /**
  * Bind the say module to the page: the subtitle line, the mute button, its menu and Ctrl+Shift+M.
  * `$` is the page's getElementById wrapper. Missing elements are skipped (a build without the stage UI stays quiet).
@@ -219,7 +249,11 @@ export function initSay({ zumi, $, speech, library, engine, isBusy, t, doc = doc
   let say = null;
 
   const ui = {
-    showLine(text) { if (lineEl) { lineEl.textContent = text; lineEl.hidden = false; } },
+    showLine(text) {
+      if (!lineEl) return;
+      if (deskCarries($, text)) { ui.hideLine(); return; }
+      lineEl.textContent = text; lineEl.hidden = false;
+    },
     hideLine() { if (lineEl) { lineEl.textContent = ''; lineEl.hidden = true; } },
     paintMute({ muted, off, title, level }) {
       if (!btn) return;

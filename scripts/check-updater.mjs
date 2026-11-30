@@ -25,6 +25,9 @@ const flush = () => new Promise((r) => setImmediate(r));
 // ---------- 1. version order (the floor: forward only) ----------
 for (const [a, b, want] of [['0.2.1', '0.2.0', 1], ['0.2.0', '0.2.1', -1], ['0.2.1', '0.2.1', 0], ['0.10.0', '0.9.9', 1], ['1.0.0', '0.99.99', 1],
   ['0.2.1-beta.1', '0.2.1', -1], ['0.2.1', '0.2.1-beta.1', 1], ['0.2.1-beta.2', '0.2.1-beta.10', -1], ['0.2.1-alpha', '0.2.1-beta', -1], ['0.2.1-1', '0.2.1-a', -1], ['0.2.1+build.5', '0.2.1', 0],
+  // alpha.19.1 (27-11): a point release between two alphas sorts after the one it builds on and before the next; an "-acc.1" suffix on
+  // alpha.18 would sort ABOVE alpha.19 ("18-acc" is not numeric), which is why the ACC build's version string was not taken
+  ['0.3.5-alpha.19', '0.3.5-alpha.19.1', -1], ['0.3.5-alpha.19.1', '0.3.5-alpha.20', -1], ['0.3.5-alpha.19.1', '0.3.5-alpha.19', 1], ['0.3.5-alpha.18-acc.1', '0.3.5-alpha.19', 1],
   ['v0.2.1', '0.2.0', null], ['0.2', '0.2.0', null], ['', '0.2.0', null], [undefined, '0.2.0', null], ['0.2.1 ', '0.2.0', null], ['01.2.3x', '0.2.0', null]]) {
   check(`compareVersions(${JSON.stringify(a)}, ${JSON.stringify(b)}) = ${want}`, compareVersions(a, b) === want, compareVersions(a, b));
 }

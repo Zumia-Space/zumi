@@ -392,7 +392,10 @@ export async function initHud({ zumi, $, engine, catalog, talk, hasModel, getVie
       for (const li of items) if (!li.classList.contains('open') && li.getBoundingClientRect().bottom > panel.bottom - 6) li.hidden = true;
     }
   }
-  window.addEventListener('resize', () => requestAnimationFrame(() => { if (last) paintPanel(last.feed, Date.now()); fitRows(); }));
+  const refit = () => requestAnimationFrame(() => { if (last) paintPanel(last.feed, Date.now()); fitRows(); });
+  window.addEventListener('resize', refit);
+  // A resize made on another tab measured the hidden stage (every row 0 high), so the fit runs again on the way back (T-31-A15 P3).
+  if (typeof document !== 'undefined') document.addEventListener('zumi:tab', (e) => { if (e && e.detail === 'zumi') refit(); });
 
   // The HUD belongs to the talk camera: hidden while a painted room shows its work/room view.
   // T-31 hud-panels: the new panel's NOW line is cut to the box it actually has, and a hidden stage gives it no width --

@@ -12,12 +12,15 @@ const ZUMI_ONLY = Object.freeze([
   'assets/chair3d/talk-plate-nochair.png', // room plate (chair cut out) of the 3D-chair talk view
   'tauri/ui/chair3d/plate-nochair.png', // the same plate in the Tauri frontendDist
   'assets/rooms-video/chair-talk.png', // the painted chair plate of the video rooms
+  'resources-pinned/room-cozy/**', // OSS-02 0.3.9: the Cozy study base room (Night City's numbers, the Cozy still as plate)
+  'assets/rooms-video/room-credits.txt', // the room-video credit line (CoS ruling 1, 28-11): official-only, never in the public source
   '**/*.mp4', // the room video clips
   '**/*.MP4', // the same, upper-case (globToRe is case-sensitive)
   '**/pricing-zumi.webp', // the Pricing hero image: a render of the default avatar in the default room (assets/pricing/, build/renderer/next/, tauri/ui/next/)
   'ASSETS-LICENSE.md', // the Zumi-only use terms of the files above (owner builds only)
   '**/redact-seed-owner.json', // the owner's first-run redact list: real client names (src/main/board-redact.mjs SEED_NAMES)
   '**/owner-values.json', // the owner machines' paths and hosts (src/main/owner-values.js): open roots, dev rooms, build inputs
+  '**/acc-scan-rules.json', // ACC-01 secret-scan rules + fixtures (byte copy of the contract file): the fixtures name an owner host and owner paths; only the owner-flavour acc client loads it, lazily
 ]);
 
 const globToRe = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&')
@@ -40,8 +43,9 @@ const OFFICIAL_ROOM_VIDEOS = Object.freeze([
 ]);
 
 // The official installer (ASSET-REVIEW 2026-11-02; slim since owner 11-11 mkt-q1, T-31-ROOM-slim): public code plus exactly these
-// Zumi-only files. Night City (resources-pinned/room-v2 + its no-chair plate) and the 7 room videos are Marketplace packs now. Other
-// avatars and the owner files stay out. The source export still drops all of them (PUBLIC_REPO_EXCLUDE): a source build has no
+// Zumi-only files. Since 0.3.9 (owner 28-11: "cho mặc định phòng Cozy thôi các phòng kia cài mới có") ONE room video ships in it, the
+// Cozy study, with the Cozy base room it is drawn into and its credit file, each by exact name (GATE-REV2 C4). Night City
+// (resources-pinned/room-v2 + its no-chair plate) and the other 6 room videos are Marketplace packs. Other avatars and the owner files stay out. The source export still drops all of them (PUBLIC_REPO_EXCLUDE): a source build has no
 // .vrm and no room video, only this installer may.
 const OFFICIAL_ALLOWED = Object.freeze([
   'assets/rooms-video/chair-talk.png', // the chair plate a video room pack is drawn under (scene-rooms.mjs `chair`, 1 MB)
@@ -49,6 +53,12 @@ const OFFICIAL_ALLOWED = Object.freeze([
   '**/LICENSE-zumi-default.txt',
   '**/pricing-zumi.webp',
   'ASSETS-LICENSE.md',
+  // the one default room (0.3.9): its video, the Cozy base (file by file) and the credit
+  'rooms-video/01-cozy-study.mp4',
+  'resources-pinned/room-cozy/room.json',
+  'resources-pinned/room-cozy/occluders.glb',
+  'resources-pinned/room-cozy/cozy-talk-plate.png',
+  'assets/rooms-video/room-credits.txt',
 ]);
 const OFFICIAL_RES = OFFICIAL_ALLOWED.map(globToRe);
 
@@ -103,11 +113,23 @@ const PUBLIC_REPO_EXCLUDE = Object.freeze([
   'scripts/bench-foreground-unlock.*',
   'docs/MAINTAINERS-preview-kit.md', // internal TODOs
   'scripts/check-kokoro-live-precond.mjs', // names the owner's hosts
+  // T-31-A15 app-path harnesses for the owner's box (the HEAVY box lock, the owner's temp and lane folders, a copy of his data dir)
+  'scripts/a15/**',
+  'scripts/check-tab-switch-app.mjs',
+  // ACC-01 nick-sets panel checks (owner feature): they load acc-scan-rules.json (ZUMI_ONLY above) and name the owner Studio host and the contract folder
+  'scripts/check-acc-panel.mjs',
+  'scripts/check-acc-ui.mjs',
+  'scripts/check-acc-staging.mjs',
+  'scripts/lib/acc-fixture-studio.mjs',
   // need the guard list above, which is owner-only; they run from the maintainers' tree, on the export
   'scripts/check-public-payload.mjs',
   'scripts/export-public-source.mjs',
   'scripts/check-export.mjs',
   'scripts/check-agent-guide-hook.mjs', // its check; the export drops the npm script line with it
+  // T-31-DESK speech (25-11): a replay of the owner's own board (V-03 states rebuilt from the live board and 5 lines of his said.jsonl,
+  // verbatim so the control reproduces them); owner data, never public. Its check reads it, so it stays with the maintainers too.
+  'tests-fixtures/v03-ket-2511/**',
+  'scripts/check-status-speech.mjs',
   // release notes that speak to the owner; the current version's are written for the public and the gate reads them
   'release-notes/0.2.*.md',
   ...Array.from({ length: 13 }, (_, i) => `release-notes/0.3.0-alpha.${i + 1}.md`),
@@ -139,12 +161,27 @@ const PUBLIC_REPO_EXCLUDE = Object.freeze([
   'scripts/check-memory-redact.mjs',
   // checks of the held Room code (room/**, packs/room-preview/**): they import it, so a public run can only fail
   'scripts/check-room-light.mjs', 'scripts/check-stage-client.mjs', 'scripts/check-room-guest-core.mjs', 'scripts/check-stage-producer.mjs', 'scripts/check-room-manifest.mjs',
+  // OSS-02 0.3.9 (gate C1): the a191 line's checks that import or read room/src (room/** is held), so a public run can only fail
+  'scripts/check-avatar-rev.mjs', 'scripts/check-tab-switch.mjs', 'scripts/check-video-seated.mjs',
+  'scripts/check-cozy-default.mjs', // OSS-02 0.3.9: builds its Cozy base fixture from resources-pinned/room-v2 (held above)
+  // OSS-02 0.3.9 (CoS decision 4, gate C6): the talk desk re-expresses the Room's desk; official-only, fetched with room/src. Stub below.
+  'src/renderer/stage/talk-desk.js',
+  // OSS-02 PR #9 M2 (owner call via CoS, 30-11): the owner-only nick-sets panel ("Bộ nick") and its host. The two files the app imports
+  // ship as stubs (below); the client, the key store and the view module are imported only by those two, so they stay out entirely.
+  'src/main/acc-client.mjs',
+  'src/main/acc-key.mjs',
+  'src/renderer/acc-view.js',
+  'src/renderer/acc.js',
+  'tauri/sidecar/acc-host.mjs',
 ]);
 const REPO_RES = PUBLIC_REPO_EXCLUDE.map(globToRe);
 // Excluded files the app still imports: the public source export writes the stub (right) at the excluded path (left).
 const PUBLIC_REPO_STUBS = Object.freeze({
   'src/renderer/content.js': 'scripts/public-stubs/content.js',
   'tauri/sidecar/content-host.mjs': 'scripts/public-stubs/content-host.mjs',
+  'src/renderer/stage/talk-desk.js': 'scripts/public-stubs/talk-desk.js',
+  'src/renderer/acc.js': 'scripts/public-stubs/acc.js',
+  'tauri/sidecar/acc-host.mjs': 'scripts/public-stubs/acc-host.mjs',
 });
 // ...except the two Laneboard scripts the app runs (src/main/laneboard-host.mjs: first-run seed, v0.2 import); every build
 // ships them, so the public source keeps them too (check:public-payload E9).

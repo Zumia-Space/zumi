@@ -80,7 +80,7 @@ export function createHostOpen(call) {
  */
 export function createHudHost({
   getState, idleSeconds = () => 0, settings, saveSettings, emit, ownerAdmin = false, liveBoard,
-  talkActive = () => false, onReaction = null, onWaiting = null, onBoardStatus = null,
+  talkActive = () => false, onReaction = null, onWaiting = null, onBoardStatus = null, onState = null, watchFeed = null,
   open = null, logRefusal = null, now = Date.now, pollMs = undefined, log = () => {},
 }) {
   const owner = ownerAdmin === true;
@@ -106,6 +106,8 @@ export function createHudHost({
     onReaction,
     onWaiting,
     onBoardStatus,
+    onState, // agent-core: the front desk, the rhythm's owner signals, the watcher (as main.js hands them in Electron)
+    watchFeed,
     now,
     log: (m) => log(`[hud] ${m}`),
     ...(pollMs ? { pollMs, cooldownMs: pollMs } : {}),

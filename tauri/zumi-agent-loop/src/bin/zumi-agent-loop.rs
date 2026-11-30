@@ -25,6 +25,11 @@
 //!     R2: the same task, but started through the chat-run registry (`agent.start`, `zumi_agent_loop::runs`), exactly as the chat
 //!     does. Notes go over the bridge. Prints the run events (each stamped with its run id), then {"ev":"chat_status","start","status"}:
 //!     what `agent.start` answered and what `agent.status` returns for the run. Audit under D/audit/agent, ledger in D/usage.
+//!   zumi-agent-loop run-chat ... --ask-bridge [--fixture-resume F2]
+//!     L4: the runs may ask (`ask.user`): `__host.cardsAsk` goes over the bridge (the harness plays the card store) and the chain
+//!     file is D/agent/asks.json. After a run ends `needs_you` the bin prints its chat_status and waits (120 s) for one line
+//!     `{"resume":{"card":..,"answer":{..}}}` (what the card store's `run` resolver sends the host), hands it to `Runs::resume`
+//!     (prints `{"ev":"resume","result":..}`) and follows the next run. A resumed run's mock model is F2 (default: F).
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -36,7 +41,7 @@ use zumi_agent_loop::ledger::{total_agent_cost_usd, Ledger, Prices};
 use zumi_agent_loop::loop_run::{Meter, NullMeter};
 use zumi_agent_loop::mcp_http::McpServerConfig;
 use zumi_agent_loop::openai_compat::CustomEndpoint;
-use zumi_agent_loop::runner::{run_task, run_task_with, HandsOpts, ModelSource, TaskExtras, TaskOpts};
+use zumi_agent_loop::runner::{run_task_with, HandsOpts, ModelSource, TaskExtras, TaskOpts};
 use zumi_agent_loop::tool_gate::TOTAL_CAP_USD;
 use zumi_agent_loop::transport::{RpcCall, TransportError};
 
@@ -52,22 +57,29 @@ fn emit(v: &Value) {
 struct Bridge {
     waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>,
     next: Arc<AtomicU64>,
+    /// L4: `resume` lines from the harness, oldest first.
+    resumes: Arc<Mutex<Vec<Value>>>,
 }
 
 impl Bridge {
     fn start() -> Bridge {
         let waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>> = Arc::default();
-        let w = waiting.clone();
+        let resumes: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let (w, r) = (waiting.clone(), resumes.clone());
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                if v.get("resume").is_some() {
+                    r.lock().unwrap().push(v["resume"].clone());
+                    continue;
+                }
                 let Some(id) = v["rpc_result"]["id"].as_u64() else { continue };
                 if let Some(tx) = w.lock().unwrap().remove(&id) {
                     let _ = tx.send(v["rpc_result"]["result"].clone());
                 }
             }
         });
-        Bridge { waiting, next: Arc::new(AtomicU64::new(1)) }
+        Bridge { waiting, next: Arc::new(AtomicU64::new(1)), resumes }
     }
 }
 
@@ -102,11 +114,12 @@ impl RpcCall for Bridge {
 fn run_chat(argv: &[String]) -> std::process::ExitCode {
     use zumi_agent_loop::ledger::local_date;
     use zumi_agent_loop::runs::{Runs, TaskFn};
-    let (mut one, mut vars, mut live) = (HashMap::<String, String>::new(), HashMap::<String, String>::new(), false);
+    let (mut one, mut vars, mut live, mut ask_bridge) = (HashMap::<String, String>::new(), HashMap::<String, String>::new(), false, false);
     let mut it = argv.iter();
     while let Some(k) = it.next() {
         match k.as_str() {
             "--live" => live = true,
+            "--ask-bridge" => ask_bridge = true,
             "--var" => {
                 if let Some((a, b)) = it.next().and_then(|v| v.split_once('=')) {
                     vars.insert(a.to_string(), b.to_string());
@@ -154,15 +167,19 @@ fn run_chat(argv: &[String]) -> std::process::ExitCode {
     };
     let bridge = Bridge::start();
     let task_data = data.clone();
-    let task: TaskFn = Arc::new(move |id, sentence, cancel, sink| {
-        let source = match (&model, &fixture) {
-            (Some(m), _) => {
+    let resume_fixture = one.get("fixture-resume").map(PathBuf::from).or_else(|| fixture.clone());
+    let task_bridge = bridge.clone();
+    // One task: a chat sentence (resume None) or the next run of a chain (L4), on the mock fixture of its kind or the live model.
+    let one_task = Arc::new(move |id: &str, sentence: &str, resume: Option<zumi_agent_loop::ask_user::Chain>, cancel: Cancel, sink: &mut dyn FnMut(Value)| {
+        let bridge = task_bridge.clone();
+        let source = match (&model, &fixture, &resume_fixture, resume.is_some()) {
+            (Some(m), ..) => {
                 let b = bridge.clone();
                 let make: zumi_agent_loop::transport::RpcFactory = Arc::new(move || Box::new(b.clone()) as Box<dyn RpcCall + Send>);
                 ModelSource::Rpc { make, model: Some(m.clone()) }
             }
-            (None, Some(f)) => ModelSource::Mock { fixture: f.clone(), vars: vars.clone() },
-            (None, None) => return Err("no model source".to_string()),
+            (None, _, Some(f), true) | (None, Some(f), _, false) => ModelSource::Mock { fixture: f.clone(), vars: vars.clone() },
+            _ => return Err("no model source".to_string()),
         };
         let opts = TaskOpts {
             task_id: id.to_string(),
@@ -177,29 +194,65 @@ fn run_chat(argv: &[String]) -> std::process::ExitCode {
             cancel,
         };
         let mut ledger = Ledger::new(task_data.clone(), prices.clone(), id);
-        run_task(opts, &mut ledger, sink)
+        let extras = TaskExtras {
+            ask_user: ask_bridge.then(|| zumi_agent_loop::ask_user::AskSetup { cards: Box::new(bridge.clone()), store: task_data.join("agent").join("asks.json"), resume }),
+            ..Default::default()
+        };
+        run_task_with(opts, extras, &mut ledger, sink)
     });
-    let runs = Runs::new(&data, Arc::new(|v| emit(&v)), task);
+    let fresh = one_task.clone();
+    let task: TaskFn = Arc::new(move |id, sentence, cancel, sink| fresh(id, sentence, None, cancel, sink));
+    let resume: zumi_agent_loop::runs::ResumeFn = Arc::new(move |id, chain, cancel, sink| one_task(id, &chain.sentence, Some(chain.clone()), cancel, sink));
+    let runs = Runs::new_full(&data, Arc::new(|v| emit(&v)), task, ask_bridge.then_some(resume), zumi_agent_loop::keepawake::KeepAwake::off());
     let start = match runs.serve("agent.start", &[json!(sentence)]) {
         Ok(v) => v,
         Err(e) => return fail(e),
     };
-    let Some(id) = start["id"].as_str().map(str::to_string) else {
+    let Some(mut id) = start["id"].as_str().map(str::to_string) else {
         emit(&json!({ "ev": "chat_status", "start": start, "status": null }));
         return std::process::ExitCode::from(1);
     };
-    // The run is on its own thread; wait for it as the chat would, by asking for the status.
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(600);
-    let status = loop {
-        let st = runs.serve("agent.status", &[json!(id)]).unwrap_or(Value::Null);
-        if st["active"].is_null() || std::time::Instant::now() > end {
-            break st;
+    // The run is on its own thread; wait for it as the chat would, by asking for the status. L4: a run that ends needs_you waits for
+    // the harness's answer, and the next run is followed the same way (at most MAX_ASKS + 1 runs).
+    let mut start = start;
+    let mut rounds = 0;
+    loop {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(600);
+        let status = loop {
+            let st = runs.serve("agent.status", &[json!(id)]).unwrap_or(Value::Null);
+            if st["active"].is_null() || std::time::Instant::now() > end {
+                break st;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        let row = status["runs"].as_array().and_then(|r| r.iter().find(|row| row["id"] == id.as_str())).cloned().unwrap_or(Value::Null);
+        emit(&json!({ "ev": "chat_status", "start": start, "status": status }));
+        if !(ask_bridge && row["status"] == "needs_you" && rounds <= zumi_agent_loop::ask_user::MAX_ASKS) {
+            return std::process::ExitCode::from(if row["status"] == "done" { 0 } else { 1 });
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-    let done = status["runs"].as_array().is_some_and(|r| r.iter().any(|row| row["id"] == id.as_str() && row["status"] == "done"));
-    emit(&json!({ "ev": "chat_status", "start": start, "status": status }));
-    std::process::ExitCode::from(if done { 0 } else { 1 })
+        rounds += 1;
+        let wait = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let answer = loop {
+            if let Some(a) = bridge.resumes.lock().unwrap().pop() {
+                break Some(a);
+            }
+            if std::time::Instant::now() > wait {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let Some(a) = answer else {
+            emit(&json!({ "ev": "error", "error": "no answer came for the card" }));
+            return std::process::ExitCode::from(1);
+        };
+        let result = runs.resume(a["card"].as_str().unwrap_or_default(), &a["answer"]);
+        emit(&json!({ "ev": "resume", "result": result }));
+        match result["id"].as_str() {
+            Some(next) => id = next.to_string(),
+            None => return std::process::ExitCode::from(1),
+        }
+        start = result;
+    }
 }
 
 /// R3: the user's added origins: `mcpServers` and `endpoint` of one JSON file. A key is read from the environment variable the

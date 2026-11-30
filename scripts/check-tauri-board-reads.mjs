@@ -40,10 +40,11 @@ const FAULTS = [
   { id: 'stage-when-off', expect: 'TB-0', file: 'tauri/next-ui-stage.mjs', edits: [['if (!on) { fs.rmSync(dest, { force: true }); return false; }', 'if (!on) { fs.writeFileSync(dest, `${JSON.stringify({ nextUi: true })}\\n`); return false; }']] },
   { id: 'gate-bypassed', expect: 'TB-1', file: 'tauri/sidecar/board-reads-host.mjs', edits: [['if (!readNextUiFlag(hostDir, fsImpl)) return null;', '']] },
   { id: 'rows-not-removed', expect: 'TB-1', file: 'tauri/sidecar/main.mjs', edits: [["if (!boardReads) for (const name of ['board.state', 'board.media', 'board.openRef']) delete handlers[name];", '']] },
-  { id: 'bridge-forwards-everything', expect: 'TB-2', file: 'tauri/sidecar/egress.mjs', edits: [['if (!ok) return closedFetch(url, init);', '']] },
+  // the media fetch's own guard (W-42's bridgeSkillsFetch has the same line, so the anchor carries the media route's regex end)
+  { id: 'bridge-forwards-everything', expect: 'TB-2', file: 'tauri/sidecar/egress.mjs', edits: [['(480|1600)$`).test(url);\n    if (!ok) return closedFetch(url, init);', '(480|1600)$`).test(url);\n']] },
   { id: 'bridge-id-regex-loose', expect: 'TB-2', file: 'tauri/sidecar/egress.mjs', edits: [['att-\\\\d{1,12}', 'att-.+']] },
   { id: 'bridge-port-unpinned', expect: 'TB-2', file: 'tauri/sidecar/egress.mjs', edits: [['127\\\\.0\\\\.0\\\\.1:${port}', '127\\\\.0\\\\.0\\\\.1:\\\\d+']] },
-  { id: 'bridge-follows-redirects', expect: 'TB-2', file: 'tauri/sidecar/egress.mjs', edits: [["...(await bridgeHeaders()) }, redirect: 'error' });", "...(await bridgeHeaders()) }, redirect: 'follow' });"]] },
+  { id: 'bridge-follows-redirects', expect: 'TB-2', file: 'tauri/sidecar/egress.mjs', edits: [["{ ...(init || {}), headers: { ...((init && init.headers) || {}), ...(await bridgeHeaders()) }, redirect: 'error' });", "{ ...(init || {}), headers: { ...((init && init.headers) || {}), ...(await bridgeHeaders()) }, redirect: 'follow' });"]] }, // the media fetch's line (bridgeSkillsFetch's has method: 'GET')
   { id: 'public-has-opener', expect: 'TB-5', file: 'tauri/sidecar/board-reads-host.mjs', edits: [["open: ownerAdmin ? openHost : async () => { throw new Error('open_unavailable'); },", 'open: openHost,']] },
   { id: 'decide-always-owner', expect: 'TB-5', file: 'tauri/sidecar/board-reads-host.mjs', edits: [['decideOpenRef(ref, { ownerAdmin })', 'decideOpenRef(ref, { ownerAdmin: true })']] },
   { id: 'env-var-decides', expect: 'TB-6', file: 'tauri/sidecar/next-ui-flag.mjs', edits: [['export function readNextUiFlag(hostDir, fsImpl = fs) {\n  try {', "export function readNextUiFlag(hostDir, fsImpl = fs) {\n  if (process.env.ZUMI_NEXT_UI === '1') return true;\n  try {"]] },

@@ -666,7 +666,24 @@ const ONLY_STATIC = args.includes('--only-static');
 // adds the surprised-face rows to check-motion-route.mjs (a face survives validateSeated and the wire, counts in the length, mouth shapes /
 // blinks / an oscillating face dropped, one face per move, the composer prompt offers it); no assert removed (BH-11e).
 // BH_OSS_REF names a line to merge-base against (env override only so the fallback can be shown); if the ref or the merge-base is missing, fall back to the same commit.
-const ANCHOR_TIP = '06cc116aca029aceac9805580185c80c8bb753e2';
+// Moved again in T-31-A16-INT (24-11) to 082b78b6f0 (full sha below), re-pin approved by CoS 24-11: the merges of the gated T-31-DESK p4b
+// (board-reader.mjs: the bridge's own reason when the mirror also fails, +3/-1; board-bridge.mjs: relayOps() copy export) and W-42 p5
+// (board-bridge.mjs: one read route GET /api/v1/skills) change frozen paths (BH-11b), and the integration's check rows (watch default off,
+// tauri-hud onState, desk wiring, cards-ui repaint, public text, export P0, third-party count) modify check scripts (BH-11e); no assert removed.
+// The anchor is the integration head before this commit (its check-script edits included), as alpha.12-14 did.
+// Moved again in round 3 (24-11) to 2c808cb3d, re-pin approved by the Opus gate (GATE-OPUS-A15-NONVISUAL item 1): the Fable A15 HOLD fixes
+// add asserts to check-cards, check-cards-ui, check-skills-agent-ui and one anchored ALLOW_LINE to check-ui-lang (the NÓI: marker constant);
+// no assert removed or loosened. 2c808cb3d is the last commit that edits a check script; no frozen path changed (BH-11b pins unchanged).
+// Moved again in T-31-DESK P5 (24-11) to 294621a37 (full sha below), the re-pin CoS ordered after GATE-OPUS-P5 item 1: P5 adds rows to
+// check-talk-mode (two desk.notes pool keys and their render scenarios) and to check-hud (21 asks give 21 rows, money-masked client text,
+// MAX_WAITING + 1 asks give MAX_WAITING rows with the newest kept). The one changed assert (6 asks: rows === min(6, MAX_WAITING)) follows the
+// cap moving 4 -> 40; the cap itself is pinned again by the MAX_WAITING + 1 row, and the gate's no-slice mutant is killed (mutate-desk-p5).
+// 294621a37 is the last commit that edits a check script; no frozen path changed (BH-11b pins unchanged).
+// Moved again in OSS-02 0.3.9 (29-11) to d4ae4b7cc (full sha below), the re-pin CoS ordered (98f28757bb23 d, "re-pin, do not retire"): the
+// 0.3.8 merge brought the public line's lane-name scrub into vendor/laneboard (7 files, +9/-9: comments, docs and the lane-ask default `by`
+// 'Pi CoS' -> 'CoS', BH-11b) and 0.3.8 / 0.3.9 check edits (40 check scripts and libs, rows added, see the commit; BH-11e). board-bridge.mjs
+// stays at its pinned blob. d4ae4b7cc is the last commit that edits a check script.
+const ANCHOR_TIP = 'd4ae4b7cc4f4091c124327582a3525aab072e26d';
 const OSS_ANCHOR = (() => {
   const r = spawnSync('git', ['merge-base', 'HEAD', process.env.BH_OSS_REF || ANCHOR_TIP], { cwd: ROOT, encoding: 'utf8' });
   return r.status === 0 && /^[0-9a-f]{8,40}$/.test(r.stdout.trim()) ? r.stdout.trim() : ANCHOR_TIP;
@@ -752,7 +769,9 @@ async function runStatic(root, { git: withGit }) {
     // RELAY_OPS / MAX_BODY untouched). It is held at ONE pinned blob instead of byte-equal to the anchor; every other frozen path stays byte-equal,
     // and the anchor does not move. Any further edit to the pinned file changes its blob and turns BH-11b red again (control BH-11g below).
     // alpha.11 (21-11, CoS-approved re-pin above): the merged bridge (9.11 heal-1/heal-2 + Maus diagram read route, no line outside the two parents).
-    const PINNED_FROZEN = { 'src/main/board-bridge.mjs': 'c3655fd9756a7283620b1ba8d34ce508b4bc9610' };
+    // T-31-A16-INT 24-11: desk P4 relayOps + W-42 skills route (CoS-approved re-pin, was 3d8d6bf1). T-31-MOBILE QR fix 9bcb60879 (26-11):
+    // issueDeviceToken mints Basic-only (GATE-OPTIONS cond. 1, GATE-BH11-REPIN 26-11).
+    const PINNED_FROZEN = { 'src/main/board-bridge.mjs': 'ee56a6a8cd70c30932a887a46955691a31c8b9be' };
     const frozenRest = frozen.filter((p) => !(p in PINNED_FROZEN));
     const committed = git(root, 'diff', '--stat', `${BASE_REF}..HEAD`, '--', ...frozenRest).stdout.trim();
     const working = git(root, 'diff', '--stat', BASE_REF, '--', ...frozenRest).stdout.trim();
@@ -773,7 +792,53 @@ async function runStatic(root, { git: withGit }) {
     ok(control !== '', 'BH-11d control: the same diff command prints the file when one byte differs', control);
     // A modified check/lib file passes only while its working-tree blob equals the sha pinned here. Empty since the 20-11 re-pin: every
     // check script and lib equals the anchor (the old 9 pins and the later edits are inside the anchor). This file itself is exempt (see the anchor comment).
-    const PINNED_MODIFIED = {};
+    // T-31-DESK alpha.16 (25-11): check-cards-ui.mjs pinned at its holo-cards blob, re-pin passed by the Opus gate (GATE-OPUS-BH11E, new file hash
+    // 56e89e24): its placement asserts read the stage dock instead of the chat block, Chromium runs muted, the reply's full text is closed before
+    // the board-card rows; no assert removed.
+    // T-31-DESK-speech (25-11, J-05 hoi-thu-bao; re-pin NOT yet passed by a gate, the Opus/Sol gate must confirm it): the speech fixes change
+    // asserts on purpose, each listed in APP-RESULT.md: talk-mode (step.blocked -> step.stuck/parked, ask.many/desk.notes -> ask.group/more,
+    // caps 35/30/90 -> whole), desk + desk-notes (Hỏi/Báo labels, notes from attention.fyi, group release, whole-sentence fallback),
+    // holo-task + holo-legible + lib/holo-legible (PHASE d/t from the server progress instead of STEP n/m). Rows added, none removed unreplaced.
+    const PINNED_MODIFIED = {
+      'scripts/check-cards-ui.mjs': '56e89e24f617499ec4e2cf7b4b50aef71bf88ddb',
+      // alpha.19.1 (27-11, for the CoS gate): dd4ded64 (J-05 speech-frontdesk: notes text-only, anh fb-36960, GATE-REPIN-LAYOUT-A 26-11) +
+      // ACC-01 c3ccef27a's fixture scrub (check:public-payload P0: a client name -> "Acme Tours", scratch dir <tree>/out/desk-notes-tmp)
+      'scripts/check-desk-notes.mjs': '9c3ecaa30c47bba459499c3736b4034bcb1f9110',
+      'scripts/check-desk.mjs': 'ce747c7d22f29b5e07f97ce67c17e99522fb7086',
+      'scripts/check-holo-legible.mjs': '684bb2d374ea437ddeeeeffdbc24d8a5e55ec3f0',
+      'scripts/check-holo-task.mjs': 'e6bd9364e9b9fc0e14d6263a71b619875572512a',
+      'scripts/check-talk-mode.mjs': '667ea851fa04cbdcc8ff16368c17d75c18db1b06', // J-05 speech-frontdesk: step/progress subtitle, ask.stale, away-return collapse (ask-11261301)
+      'scripts/lib/holo-legible.mjs': '08153e7da277bbc341bac508fdfd97c92409de85',
+      // PUBLIC_REPO_EXCLUDE += the owner-data fixture and its check (683a05cc); alpha.19.1: + ACC-01 d101b3c9e (acc-scan-rules.json ZUMI_ONLY,
+      // the three acc checks + their fixture lib out of the public repo)
+      'scripts/lib/zumi-only.cjs': '8fa2d13a6febe704a0ae7745e556dd701a0c426f',
+      // alpha.19.1 (27-11), new pins, each for the CoS gate:
+      'scripts/check-tauri-guest.mjs': '4c3e4ecfc7a8e4e71b04f239fd7792a9756f4136', // T-31-TAURI guest-heal 7d96f1e1a..d9f86e3e5: two red-first rows (a failed catch-up navigate must not hide the guest; the retry must not go back to a stale url), 131/0
+      'scripts/check-hud.mjs': 'a349d7a96ecfb10fe5dc497ee3c233baa13041d8', // ACC-01 c3ccef27a fixture scrub: a client name -> "Acme Tours" in the P5 waiting-ask fixture, its comment and one regex (check:public-payload P0)
+      'scripts/check-public-payload.mjs': '2f7918016f59728bf7dc15a6bbc70d315f05f16a', // ACC-01 d101b3c9e: DENY += acc-scan-rules.json (its fixtures name an owner host and paths)
+      'scripts/check-ui-lang.mjs': 'fbaa43c18b103fb1285c11293f86df672401986d', // was 8ceb8e18 (ACC-01, below); see the look5-default note at check-default-pair // ACC-01 4ff00c420: ALLOW_FILE += src/renderer/acc-view.js (the Bộ nick panel copies the Studio page's Vietnamese word for word)
+      'scripts/check-updater.mjs': 'a3837d09677670a41022b0cd6fc063316c85f428', // alpha.19.1: version-order rows alpha.19 < alpha.19.1 < alpha.20 and alpha.18-acc.1 > alpha.19 (rows added, none changed)
+      // GATE-BH11-REPIN 26-11 (Opus, approved by CoS): the two below.
+      'scripts/check-phone-pair.mjs': 'ea8a42e75c5f52f9483bd4d3270f13f358bf5ed7', // T-31-MOBILE QR fix T1-T5, 5A mock (GATE-OPTIONS 3b)
+      // GATE-REPIN-RESTORE 26-11 (Opus, approved by CoS): the outfit restore -- "Zumi classic" back on the original 09-10 file d1183bcf; one
+      // row each in the three default checks now pins d1183bcf/9141588 instead of the 9.11 file c8b80938 (was efe383b3 for default-pair).
+      // OSS-02 0.3.9 look5 default (CoS f4fa47cef11c approved this re-pin): check-default-pair b621b39e -> b06a2e91 (2e: look5 first, its name),
+      // check-ui-lang 4cfbcd6a (at d4ae4b7cc) -> fbaa43c1 (the default-model.js:28 allowance for "Bộ thử 5" and its bite rows removed).
+      // final look5 names (CoS bb4665b03881): check-default-pair b06a2e91 -> ed96661e (NAME5 row only).
+      'scripts/check-default-pair.mjs': 'ed96661efe1b9937417cef8e594074bdc8c26612',
+      // OSS-02 PR #9 H1/M2 leak fix (CoS 98be32e6b092 approved the re-pin): synthetic lane words in three desk/speech checks, the owner-only
+      // board-record P0 class, X12c/X15 in check-public-payload, the held nick-sets files. check-desk-notes 5da693ba -> 9c3ecaa3,
+      // check-public-payload edcd0cc9 -> 2f791801, zumi-only.cjs 8c8c867e -> 8fa2d13a; new pins below (anchor blob -> now).
+      'scripts/check-speech-cut.mjs': '9206fa573745893385295710e1e7cb5bcd154bea', // was 7a9eb483 at the anchor
+      'scripts/check-speech-lag.mjs': 'd1438dcc728ec2a26290b6230dafe31c17ad54f3', // was af2af933 at the anchor
+      'scripts/lib/public-p0.cjs': '3b2a1439d885a465e0b87756dbbcf4d6bab8fa44', // was 98a2f139 at the anchor
+      'scripts/check-export.mjs': 'efda904926d447b52d3e63c112b2732da1527402', // was 3cc7aad5: its scratch export commit uses an allowed address (#8 port)
+      'scripts/check-default-model.mjs': '282b7fde99f49d7f6fcba9618b68482ec52aeea6',
+      'scripts/check-default-sample.mjs': 'af5b1987f25c2a7ee234b1cac8a4c6a2cb9051bc',
+      // gate should-fix: the grant list (look5 + the original 0910 file). A file added after the anchor, so BH-11e's --diff-filter=M
+      // never lists it and this pin is not enforced yet; it takes effect once ANCHOR_TIP moves past it.
+      'scripts/check-default-shading-skip.mjs': '177435337b87d2bb3175217cf6728676a37a39d1',
+    };
     const SELF = 'scripts/check-brain-host.mjs';
     const changed = git(root, 'diff', '--diff-filter=M', '--name-only', START_REF, '--', 'scripts').stdout.split('\n').filter((f) => /scripts\/(check-|lib\/)/.test(f) && f !== SELF)
       .filter((f) => git(root, 'hash-object', '--', f).stdout.trim() !== PINNED_MODIFIED[f]);

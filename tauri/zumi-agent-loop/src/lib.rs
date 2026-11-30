@@ -6,6 +6,7 @@
 //! host-only sidecar method, `__host.modelTurn`, which makes the model call and returns text, tool calls and token
 //! usage; it executes no tool. Provider adapters and key stores stay in the sidecar. P3 tests run on `MockTransport`,
 //! which replays fixture turns: no live model call is made by this crate's tests or its goal run.
+pub mod ask_user;
 pub mod budget;
 pub mod cancel;
 pub mod dialog;

@@ -28,13 +28,15 @@ const SETTINGS_CACHE_MS = 500;
  *           signals: { idleSeconds: () => number, windowVisible: () => boolean },
  *           emit: (channel: string, payload: unknown) => boolean, version: string,
  *           now?: () => number, intervalMs?: number, log?: (m: string) => void,
- *           agent?: { checkinHours: () => number[], onSaid: Function, onMute: Function, watchCount: () => number } }} o
+ *           agent?: { checkinHours: () => number[], onSaid: Function, onLineDone: Function, onMute: Function, watchCount: () => number },
+ *           desk?: boolean }} o
  *   agent: T-31 alpha.12 agent-core seams (rhythm check-in hours, said.jsonl + nudge log, mute event, W6 count), the
  *   same ones main.js hands its scheduler. Absent = the alpha.10 behaviour.
+ *   desk: T-31-DESK, the owner build: board asks are announced by the desk line, so a reaction's template ask line is not issued.
  */
 export function createSpeechHost({
   settings, saveSettings, signals, emit, version,
-  now = Date.now, intervalMs = 1000, log = () => {}, agent = null,
+  now = Date.now, intervalMs = 1000, log = () => {}, agent = null, desk = false,
 }) {
   let sayReady = false;
   const saidKeys = new Set(); // reminder.say keys already spoken (see below)
@@ -63,7 +65,7 @@ export function createSpeechHost({
     prefs: settingsNow,
     signals: () => ({ idleSec: signals.idleSeconds(), windowVisible: signals.windowVisible(), waitingCount, watchCount: agent ? agent.watchCount() : 0 }),
     now,
-    ...(agent ? { checkinHours: agent.checkinHours, onSaid: agent.onSaid, address: agent.address } : {}),
+    ...(agent ? { checkinHours: agent.checkinHours, onSaid: agent.onSaid, onDone: agent.onLineDone, address: agent.address } : {}),
     // main.js:2025: a line with no listener yet is handed back as busy (a P1 ask is re-held, the rest dropped)
     // rather than vanishing silently.
     emit: (line) => {
@@ -153,7 +155,8 @@ export function createSpeechHost({
     scheduler,
     setWaitingCount: (n) => { waitingCount = Number(n) || 0; },
     // main.js:1285 boardReactionToSay: a HUD reaction -> one scheduler line (a plain activity ping maps to nothing).
-    boardReaction: (r) => { const line = lineFromReaction(r); if (line) scheduler.enqueue(line.kind, line.payload); },
+    // A blocked reaction is no line (J-05 hoi-thu-bao): status lines come from agent-core's statusLines, which applies the client rule.
+    boardReaction: (r) => { const line = lineFromReaction(r, { desk }); if (line) scheduler.enqueue(line.kind, line.payload); },
     // main.js:1948 onBoardStatus: 3 failed reads -> board-lost, the first good read after -> board-back.
     boardStatus: (ok) => { scheduler.enqueue('event', { event: ok ? 'boardBack' : 'boardLost' }); },
     // main.js:1945 talkActive: the HUD poll runs while a talk level is on, even with the HUD hidden.

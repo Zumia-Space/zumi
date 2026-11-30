@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gate = path.join(root, 'scripts', 'check-tauri-third-party.mjs');
@@ -22,7 +22,7 @@ const run = (args, env = {}) => { const r = spawnSync(process.execPath, [gate, .
 
 try {
   const base = run(['--flavour', 'owner']);
-  ok(base.code === 0 && !/UNVERIFIED\s+\S/.test(base.out) && (base.out.match(/"OWNER-ATTESTED":(\d+)/) || [])[1] === '16', 'owner flavour: green, nothing UNVERIFIED, 16 owner-attested (9 plates/copies + the 7 room mp4s)', base.out.slice(-300));
+  ok(base.code === 0 && !/UNVERIFIED\s+\S/.test(base.out) && (base.out.match(/"OWNER-ATTESTED":(\d+)/) || [])[1] === '17', 'owner flavour: green, nothing UNVERIFIED, 17 owner-attested (9 plates/copies + the Cozy base plate + the 7 room mp4s)', base.out.slice(-300));
   // The public flavour is gated on a public-assembled frontendDist (prep-ui --flavour public leaves out every Zumi-only asset); the default tauri/ui is the owner one.
   const pubUi = path.join(tmp, 'ui-public');
   const prep = spawnSync(process.execPath, [path.join(root, 'tauri', 'prep-ui.mjs'), '--flavour', 'public', '--out', pubUi], { encoding: 'utf8' });
@@ -45,7 +45,21 @@ try {
   const PLATES = ['resources-pinned/room-v2/B-room-plate.png', 'resources-pinned/room-v2/B-talk-plate.png', 'resources-pinned/room-v2/B-work-plate.png', 'assets/chair3d/talk-plate-nochair.png', 'assets/rooms-video/chair-talk.png', 'tauri/ui/chair3d/plate-nochair.png', 'tauri/ui/rooms/default-v2/B-room-plate.png', 'tauri/ui/rooms/default-v2/B-talk-plate.png', 'tauri/ui/rooms/default-v2/B-work-plate.png'];
   const mfA = JSON.parse(fs.readFileSync(path.join(root, 'tauri', 'third-party-manifest.json'), 'utf8'));
   const realAtt = mfA.attested || {};
-  ok(PLATES.every((k) => realAtt[k]) && Object.keys(realAtt).length === 16 && PLATES.every((k) => !(k in (mfA.unverified || {}))), 'OWNER-ATTESTED: the 5 B plates + 4 tauri/ui copies + 7 room mp4s are attested (none left unverified)', Object.keys(realAtt).join(','));
+  ok(PLATES.every((k) => realAtt[k]) && Object.keys(realAtt).length === 17 && PLATES.every((k) => !(k in (mfA.unverified || {}))), 'OWNER-ATTESTED: the 5 B plates + 4 tauri/ui copies + 7 room mp4s + the Cozy base plate are attested (none left unverified)', Object.keys(realAtt).join(','));
+  // OSS-02 0.3.9: the Cozy base plate is frame 0 of the attested Cozy video, so it carries that video's attestation date, a neutral source
+  // and its own sha256 (pending the owner's confirmation, see the phase report).
+  const cozyPlate = realAtt['resources-pinned/room-cozy/cozy-talk-plate.png'], cozyVideo = realAtt['rooms-video/01-cozy-study.mp4'];
+  ok(Boolean(cozyPlate && cozyVideo && cozyPlate.date === cozyVideo.date && /^AI-generated image \(owner-produced\)/.test(cozyPlate.source) && /^[0-9a-f]{64}$/.test(cozyPlate.sha256 || '') && !('quote' in cozyPlate)), 'OWNER-ATTESTED: the Cozy base plate carries the Cozy video\'s attestation date, a neutral source and its own sha256', JSON.stringify(cozyPlate));
+  // CoS 98f28757bb23 (b): its origin is recorded, frame 0 of the shipped Cozy clip (the rooms.json pin a72863ba), and the official-only credit
+  // file that names the clip's generator ships beside it in the official stage (never in a public one).
+  const roomsPin = JSON.parse(fs.readFileSync(path.join(root, 'assets', 'rooms-video', 'rooms.json'), 'utf8')).rooms.find((r) => r.id === 'cozy-study');
+  const der = cozyPlate && cozyPlate.derivedFrom;
+  ok(Boolean(der && der.file === 'rooms-video/01-cozy-study.mp4' && der.frame === 0 && der.sha256 === roomsPin.sha256 && der.sha256 === (cozyVideo || {}).sha256 && der.sha256.startsWith('a72863ba') && der.credit === 'assets/rooms-video/room-credits.txt'), 'OWNER-ATTESTED: the Cozy plate records its origin: frame 0 of the shipped clip a72863ba (= the rooms.json pin and the video attestation) and its credit file', JSON.stringify(der));
+  const { stagedTrackedFiles } = await import(pathToFileURL(path.join(root, 'tauri', 'stage-bundle.mjs')).href);
+  const offRooms = stagedTrackedFiles('assets/rooms-video', { flavour: 'official' }), offCozy = stagedTrackedFiles('resources-pinned/room-cozy', { flavour: 'official' });
+  const pubRooms = stagedTrackedFiles('assets/rooms-video', { flavour: 'public' }), pubCozy = stagedTrackedFiles('resources-pinned/room-cozy', { flavour: 'public' });
+  const credit = der && der.credit ? path.join(root, der.credit) : null;
+  ok(Boolean(credit && fs.existsSync(credit) && fs.readFileSync(credit, 'utf8').trim().length > 0 && offCozy.includes('resources-pinned/room-cozy/cozy-talk-plate.png') && offRooms.includes(der.credit) && !pubRooms.includes(der.credit) && !pubCozy.length), 'OWNER-ATTESTED: the credit file ships with the Cozy plate in the official stage; neither is in a public stage', JSON.stringify({ offRooms, offCozy, pubRooms, pubCozy }));
   // No generator is named anywhere public.
   const SOURCE = 'AI-generated image (owner-produced)';
   ok(PLATES.every((k) => realAtt[k] && realAtt[k].source === SOURCE && realAtt[k].date === '2026-10-26' && /^[0-9a-f]{64}$/.test(realAtt[k].sha256 || '') && !('quote' in realAtt[k]) && !('eventId' in realAtt[k])), 'OWNER-ATTESTED: every plate has the neutral source, the date and a sha256, and no quote or event id', JSON.stringify(realAtt[PLATES[0]]));
@@ -81,7 +95,7 @@ try {
   }
   { // the real attested entries are reported with their status
     const okAtt = run(['--flavour', 'owner']);
-    ok(okAtt.code === 0 && (okAtt.out.match(/"OWNER-ATTESTED":(\d+)/) || [])[1] === '16', 'OWNER-ATTESTED: the valid entries are verified and reported with their status', okAtt.out.slice(-200));
+    ok(okAtt.code === 0 && (okAtt.out.match(/"OWNER-ATTESTED":(\d+)/) || [])[1] === '17', 'OWNER-ATTESTED: the valid entries are verified and reported with their status', okAtt.out.slice(-200));
   }
   // public bundle must NOT contain the room videos
   const mp4Pub = run(['--flavour', 'public'], { ...PUB, ZUMI_TP_EXTRA_FILES: JSON.stringify(['rooms-video/01-cozy-study.mp4']) });

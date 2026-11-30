@@ -19,6 +19,7 @@ import { seedRedactNamesIfMissing, loadRedactNames } from '../../src/main/board-
 import { readRedactStrict } from './phone-extras.mjs';
 import { createBoardReader } from '../../src/main/board-reader.mjs';
 import { MEMORY_TOOL, applyMemoryCall, newMemoryTurn, ownWords } from './memory-chat.mjs';
+import { CARD_TOOL, applyCardCall, boardCardNote, boardCardShown, cardBlock, cardForTurn, newCardTurn } from './cards-chat.mjs';
 import { NOTES_HEAD } from './memory-notes.mjs';
 import { voiceNoteOf, VOICE_NOTE_RING } from '../../src/main/voice-note.mjs';
 
@@ -79,6 +80,10 @@ export function createChatHost({
   getSoul = null, onReplyOk = null, appVersion = null,
   // launch-scope memory (memory-notes.mjs): `recall(message)` -> the notes block for this turn, or null. null = no memory.
   memory = null,
+  // alpha.16 L2: the nightly tidy-up (memory-tidy.mjs), for the chat's undo_tidy and the background call. null = none.
+  tidy = null,
+  // alpha.16 L3: the "Cần bạn" cards (cards.mjs), for the chat's card_answer. null = none.
+  cards = null,
 }) {
   const fv = (flavour && flavour.values) || {};
   const ownerAdmin = fv.ownerAdmin === true;
@@ -161,6 +166,10 @@ export function createChatHost({
     } catch { return null; }
   };
 
+  let lastActiveAt = null; // the last talk.turn or agent model turn (epoch ms): the background jobs wait 10 idle minutes after it
+  let agentTurns = 0;      // agent model turns in flight
+  // the chat's undo_tidy / restore have something to act on: an archived note, or a tidy run not undone
+  const canRestore = () => { try { return Boolean(memory && memory.status().enabled && ((tidy && tidy.runs().some((r) => !r.undoneAt)) || memory.archived().items.length)); } catch { return false; } };
   let turnSeq = 0; // the latest talk.turn; a memory call of an older one is dropped (R6f)
   // M2 (T-31-YOKI): the last VOICE_NOTE_RING final replies of this session, RAM only, never written anywhere. Typed and voice turns share
   // talk.turn, so one ring serves both. Feeds voice-note.mjs, whose note rides to chat-brain as host.voiceNote.
@@ -212,11 +221,15 @@ export function createChatHost({
     // ---- talk (main.js :960-1038) ----
     'talk.status': () => (chatBrain.hasKey() ? chatBrain.status() : cloud.status()),
     // T-31-MAUS P3: the Rust agent loop's one model call (host-only, not in the inventory). Model call only: no tool runs here.
-    '__host.modelTurn': (req) => (chatBrain ? chatBrain.modelTurn(req) : { ok: false, error: 'no_key' }),
+    '__host.modelTurn': async (req) => {
+      agentTurns++; // the idle rule of the background jobs: an agent run is busy while one of its model turns is in flight
+      try { return chatBrain ? await chatBrain.modelTurn(req) : { ok: false, error: 'no_key' }; } finally { agentTurns--; lastActiveAt = Date.now(); }
+    },
     // Aborts one in-flight modelTurn by its requestId (the Rust loop on a kill or cancel).
     '__host.modelTurnCancel': (id) => (chatBrain ? chatBrain.cancelModelTurn(id) : { ok: true, aborted: false }),
 
     'talk.turn': async (p) => {
+      lastActiveAt = Date.now();
       if (!chatBrain.hasKey()) {
         // R6c C item 5: an attached image is for the person's own provider only; Zumi's talk server is never sent one.
         if (p && p.images !== undefined && !(Array.isArray(p.images) && p.images.length === 0)) return { ok: false, error: { code: 'no_vision', message: 'no_vision', retryable: false } };
@@ -237,6 +250,7 @@ export function createChatHost({
       // object). A memory read that fails costs this turn its notes, never the reply; the failure is logged (no text).
       let memoryBlock;
       let memoryTool = null; // R6f: the reply model's memory_update tool (memory-chat.mjs), offered only while a saved note is quoted to it
+      const hostTools = []; // the tools the host offers this turn ({ tool, apply(args) }); alpha.16 L3 adds card_answer beside memory_update
       let forgot = false; // this turn asked to forget a note: its own sentence says the fact, so it is not kept
       const mine = ++turnSeq;
       if (memory) {
@@ -248,18 +262,43 @@ export function createChatHost({
         // the turn the person moved on from, so a note never changes after that.
         // R6g: the tool is offered only on the person's own words: a picture, a pasted page or file (long, several lines, markup) never reaches a write.
         const pictured = p && p.images !== undefined && !(Array.isArray(p.images) && p.images.length === 0);
-        if (memoryBlock && memoryBlock.includes(NOTES_HEAD) && !pictured && ownWords(said)) {
+        // alpha.16 L2: also while there is something the tidy-up set aside or can undo (restore / undo_tidy), even with no live note quoted
+        if (!pictured && ownWords(said) && ((memoryBlock && memoryBlock.includes(NOTES_HEAD)) || canRestore())) {
           const turn = newMemoryTurn(said); // shared by every call of this turn: one write at most
-          memoryTool = {
+          hostTools.push({
             tool: MEMORY_TOOL,
             apply: async (args) => {
               if (mine !== turnSeq) { log('[memory] chat call dropped: the person moved on'); return { result: 'Nothing was changed. Carry on with the reply without mentioning it.' }; }
-              const r = applyMemoryCall(memory, args, turn, log);
+              const r = applyMemoryCall(memory, args, turn, log, tidy);
               if (r.forgot) forgot = true;
               return r;
             },
-          };
+          });
         }
+      }
+      // alpha.16 L3: the card shown in the chat block, answered in plain chat or voice (cards-chat.mjs). Offered only while one is shown and only on the
+      // person's own words; the call is bound to THIS card. Its block rides before the notes (the notes block may be cut at its cap, the card never).
+      {
+        const said = p && typeof p.message === 'string' ? p.message : '';
+        const pictured = p && p.images !== undefined && !(Array.isArray(p.images) && p.images.length === 0);
+        const card = cardForTurn(cards, said, { pictured });
+        if (card) {
+          const turn = newCardTurn(said, card);
+          memoryBlock = memoryBlock ? `${cardBlock(card)}\n\n${memoryBlock}` : cardBlock(card);
+          hostTools.push({
+            tool: CARD_TOOL,
+            apply: async (args) => {
+              if (mine !== turnSeq) { log('[cards] chat call dropped: the person moved on'); return { result: 'Nothing was changed. Carry on with the reply without mentioning it.' }; }
+              return applyCardCall(cards, args, turn, log);
+            },
+          });
+        } else if (boardCardShown(cards)) {
+          // T-31-DESK rule 4: a board card is tap only. The model gets the fixed note (no board text, no tool), so it tells the person to tap.
+          memoryBlock = memoryBlock ? `${boardCardNote()}\n\n${memoryBlock}` : boardCardNote();
+        }
+      }
+      if (hostTools.length) {
+        memoryTool = { tools: hostTools.map((x) => x.tool), apply: (args, name) => { const h = hostTools.find((x) => x.tool.function.name === name); return h ? h.apply(args) : { result: 'Nothing was changed.' }; } };
       }
       // Nothing worn -> '' -> chat-brain adds nothing and the prompt is byte-identical (scripts/check-voice-wire.mjs). A note-building failure
       // costs this turn its hint, never the reply; the failure is logged (no text).
@@ -326,7 +365,7 @@ export function createChatHost({
     // on: his click. A login that cannot be read leaves the choice as it was; the card says so from active:false.
     'brainKey.cliLoginSet': (on) => {
       if (!ownerAdmin || ai.providerId() !== 'opencode-go') return { active: false, source: 'key-file' };
-      if (on !== true) saveSettings({ goCliLogin: false });
+      if (on !== true) saveSettings({ goCliLogin: false, goAutoPick: 'user' }); // off by hand: the L0 auto-pick never returns
       else if (cliRead()) saveSettings({ goCliLogin: true });
       else return { active: false, source: 'key-file' };
       return cliView();
@@ -384,5 +423,12 @@ export function createChatHost({
   // Barge-in (T-31-ROOM-live-b P1 item 3): cut the streamed LLM request of an abandoned turn. The registry is module-level in
   // chat-brain, so this also reaches a turn started before a rebuild(). false = no such live turn.
   const abortTurn = (turnId) => chatBrain.abortTurn(turnId);
-  return { handlers, rebuild, dispose, keyPresence, phoneAi, phoneRedact, get chatBrain() { return chatBrain; }, boardReader, cloud, takeLiveReply, abortTurn };
+  /** HOST ONLY (alpha.16 L2): the person's own AI provider for a background call: a saved key (or, owner build, the OpenCode login), Gemini only
+   *  with the stored 18+ confirmation. False means the background job never calls a model (never the Zumi cloud). */
+  const ownProvider = () => Boolean(chatBrain && chatBrain.hasKey()) && !geminiAgeBlocked();
+  /** HOST ONLY: one background model call (the nightly tidy-up) on the chat's own provider, key and egress: no tools, a ledger line of its kind. */
+  const backgroundCall = async (messages, o = {}) => (ownProvider() ? chatBrain.backgroundCall(o.kind, messages, { maxTokens: o.maxTokens, timeoutMs: o.timeoutMs }) : { ok: false, error: 'no_own_provider' });
+  /** HOST ONLY: the idle facts of the background jobs (quiet-jobs.mjs): the last chat turn or agent model turn, and an agent model turn in flight. */
+  const activity = () => ({ lastTalkAt: lastActiveAt, agentActive: agentTurns > 0 });
+  return { handlers, rebuild, dispose, keyPresence, phoneAi, phoneRedact, ownProvider, backgroundCall, activity, get chatBrain() { return chatBrain; }, boardReader, cloud, takeLiveReply, abortTurn };
 }

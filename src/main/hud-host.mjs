@@ -28,7 +28,7 @@ const BOARD_LOST_STRIKES = 3; // 3 failed reads in a row (60 s at 20 s polling) 
  * @param {() => { owner: boolean, live: boolean }} [o.getAnswerState]
  * @param {() => boolean} [o.talkActive]    true while the talk level != Off (main.js): poll even with the HUD hidden
  * @param {(r: object) => void} [o.onReaction]  a reaction to speak/subtitle (main maps it into the scheduler)
- * @param {(ok: boolean) => void} [o.onBoardStatus]  3-strike board-lost / board-back
+ * @param {(ok: boolean, reason?: string) => void} [o.onBoardStatus]  3-strike board-lost (with the read's reason) / board-back
  * @param {(n: number) => void} [o.onWaiting]  the board's waiting-ask count after every good read (the scheduler's morning/check-in lines)
  * @param {(state: object) => Promise<unknown>|unknown} [o.onState]  T-31 alpha.12: every good read's raw state, before the
  *   feed goes out (agent-core.mjs: rhythm owner signals + the read-only watcher rule pass)
@@ -66,7 +66,7 @@ export function createHudHost({ getState, idleSeconds, settings, send: sendRaw, 
   function boardStrike(reason) {
     if (!isTransportFailure(reason) || !boardSeenOk) { if (boardFails < BOARD_LOST_STRIKES) boardFails = 0; return; }
     boardFails++;
-    if (boardFails === BOARD_LOST_STRIKES && onBoardStatus) { try { onBoardStatus(false); } catch (e) { log(`onBoardStatus failed: ${(e && e.message) || e}`); } }
+    if (boardFails === BOARD_LOST_STRIKES && onBoardStatus) { try { onBoardStatus(false, reason); } catch (e) { log(`onBoardStatus failed: ${(e && e.message) || e}`); } }
   }
   function boardOk() {
     boardSeenOk = true;

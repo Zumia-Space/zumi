@@ -415,15 +415,72 @@ function addGuest(w, src = 'http://127.0.0.1:4321/', partition = 'preview-board'
     ok(reasons().join(' ') === 'false:no-rect false:not-loaded true:shown false:fail-load:-103 true:shown false:no-rect',
       'each guest_bounds carries the reason for its verdict (no-rect, not-loaded, shown, fail-load:<code>)', reasons().join(' '));
   }
+  // ---- 8e. T-31-TAURI: a failed catch-up navigate must not hide the board guest forever. Retry once; if the retry
+  // also fails, show the guest with the page it still has instead of keeping a `navigate` hide reason that only a
+  // later page-load event clears (and that may never come while the renderer is alive). ----
   {
+    // Case A: guest_open ok, a differing loadURL arrives while opening, guest_navigate rejects twice.
     const w = newWorld();
-    w.behavior.navigate = () => Promise.reject(new Error('guest_navigate_timeout'));
+    let navCount = 0;
+    w.behavior.navigate = () => { navCount++; return Promise.reject(new Error('guest_navigate_timeout')); };
     const wv = addGuest(w, 'http://127.0.0.1:4321/', 'preview-board', { x: 10, y: 10, width: 400, height: 300 });
-    wv.loadURL('http://127.0.0.1:4321/next').catch(() => {}); // arrives while the guest is still opening
+    let navError = null;
+    const p = wv.loadURL('http://127.0.0.1:4321/next').catch((e) => { navError = e; }); // arrives while opening
     await flush();
+    await p;
+    ok(navCount === 2, 'a failed catch-up navigate is retried exactly once (2 calls)', String(navCount));
+    ok(navError && navError.message === 'guest_navigate_timeout', 'after two failures the waiter is settled with the navigate error', navError && navError.message);
+    // Assert BEFORE any did-finish-load: a page-load event clears `failed`, so it would mask a `navigate` hide reason
+    // (the base shim sets exactly that). The failed navigate must not be the verdict's cause before such an event.
     w.tick(); await flush();
-    const last = w.calls.filter((c) => c.cmd === 'guest_bounds').pop();
-    ok(last && last.payload.visible === false && last.payload.reason === 'navigate', 'a rejected deferred guest_navigate hides the guest with reason navigate', JSON.stringify(last && last.payload));
+    const lastA = w.calls.filter((c) => c.cmd === 'guest_bounds').pop();
+    ok(lastA && lastA.payload.reason !== 'navigate',
+      'before any did-finish-load a failed catch-up navigate never hides the guest with reason navigate', JSON.stringify(lastA && lastA.payload));
+  }
+  {
+    // Case B: first navigate rejects, the retry resolves.
+    const w = newWorld();
+    let navCount = 0;
+    w.behavior.navigate = () => { navCount++; return navCount === 1 ? Promise.reject(new Error('guest_navigate_timeout')) : Promise.resolve(true); };
+    const wv = addGuest(w, 'http://127.0.0.1:4321/', 'preview-board', { x: 10, y: 10, width: 400, height: 300 });
+    let resolved = false;
+    let rejected = null;
+    const p = wv.loadURL('http://127.0.0.1:4321/next').then(() => { resolved = true; }, (e) => { rejected = e; });
+    await flush();
+    await p;
+    ok(navCount === 2, 'the catch-up navigate is retried once (2 calls) when the first attempt rejects', String(navCount));
+    ok(resolved && !rejected, 'a successful retry settles the waiter with null, as on a first-try success', JSON.stringify({ resolved, rejected: rejected && rejected.message }));
+    w.emit({ id: w.opened[0], type: 'did-finish-load', url: 'http://127.0.0.1:4321/next' });
+    w.tick(); await flush();
+    const lastB = w.calls.filter((c) => c.cmd === 'guest_bounds').pop();
+    ok(lastB && lastB.payload.visible === true && lastB.payload.reason === 'shown', 'after a successful retry the guest is shown', JSON.stringify(lastB && lastB.payload));
+  }
+  {
+    // Case D: a newer loadURL supersedes a catch-up navigate that is still in flight. The host replaces the
+    // pending-navigation waiter on every guest_navigate (guest.rs set_waiter), so the older catch-up rejects with
+    // guest_navigate_timeout. Retrying it would navigate the guest BACK to the stale url and break the newer load.
+    const w = newWorld();
+    const navs = [];
+    w.behavior.navigate = (payload) => new Promise((resolve, reject) => { navs.push({ payload, resolve, reject }); });
+    const S = 'http://127.0.0.1:4321/';
+    const U1 = 'http://127.0.0.1:4321/stale';
+    const U2 = 'http://127.0.0.1:4321/fresh';
+    const wv = addGuest(w, S, 'preview-board', { x: 10, y: 10, width: 400, height: 300 });
+    wv.loadURL(U1).catch(() => {}); // arrives while opening: becomes the catch-up navigate
+    await flush();
+    ok(navs.length === 1 && navs[0].payload.url === U1, 'the catch-up navigate to U1 is in flight before the newer loadURL', JSON.stringify(navs.map((n) => n.payload.url)));
+    let u2done = false;
+    const u2 = wv.loadURL(U2).then(() => { u2done = true; });
+    ok(navs.length === 2 && navs[1].payload.url === U2, 'the newer loadURL takes over with U2 while U1 is still in flight', JSON.stringify(navs.map((n) => n.payload.url)));
+    // The host replaced U1's waiter with U2's, so U1's navigate rejects (guest_navigate_timeout).
+    navs[0].reject(new Error('guest_navigate_timeout'));
+    await flush();
+    const u1Calls = () => w.calls.filter((c) => c.cmd === 'guest_navigate' && c.payload.url === U1).length;
+    ok(u1Calls() === 1, 'a superseded catch-up navigate is not retried after the rejection (no navigate back to the stale url)', String(u1Calls()));
+    ok(!u2done, 'the stale U1 failure does not disturb the newer U2 load');
+    navs[1].resolve(true);
+    await u2;
+    ok(u2done && u1Calls() === 1, 'the newer U2 load still resolves and no stale U1 navigate is issued', JSON.stringify({ u2done, u1: u1Calls() }));
   }
   // ---- 8d. the host logs each guest visibility CHANGE (not every bounds call) with that reason, into sidecar.log ----
   {
