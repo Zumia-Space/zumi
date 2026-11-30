@@ -33,8 +33,8 @@
           { "name": "happy", "weight": 0.2, "inMs": 200, "outMs": 300 }
         ],
         "reach": [
-          { "hand": "right", "target": { "frame": "shoulder", "pos": [0.1, -0.85, 0.32] }, "weight": 0.8, "inMs": 300, "outMs": 350 },
-          { "hand": "left", "target": { "frame": "shoulder", "pos": [0.1, -0.85, 0.32] }, "weight": 0.8, "inMs": 300, "outMs": 350 }
+          { "hand": "right", "target": "rest", "weight": 0.8, "inMs": 300, "outMs": 350 },
+          { "hand": "left", "target": "rest", "weight": 0.8, "inMs": 300, "outMs": 350 }
         ]
       }
     },

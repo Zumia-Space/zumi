@@ -187,10 +187,24 @@
         // A loadURL that arrived while the guest was still opening (or that differs from the src)
         // becomes the load: navigate to it and let its own resolution settle the waiters.
         if (s.url && s.url !== src) {
-          invoke('guest_navigate', { id: id, url: s.url }).then(
-            function () { settle(s, null); },
-            function (e) { s.failed = 'navigate'; settle(s, e); }
-          );
+          // Retry a rejected catch-up navigate ONCE with the same url. If the retry also fails, do NOT hide the
+          // guest: it still has a live page, and a `navigate` hide reason is cleared only by the next page-load
+          // event, which may never come — leaving the Board guest blank forever. Only fail-load/open hide.
+          var catchUpUrl = s.url;
+          var navigate = function (retried) {
+            invoke('guest_navigate', { id: id, url: catchUpUrl }).then(
+              function () { settle(s, null); },
+              function (e) {
+                // A newer loadURL (the host replaces the pending-navigation waiter on every guest_navigate,
+                // guest.rs set_waiter) owns the guest now: its outcome settles the current waiters, and retrying
+                // the captured url would navigate the guest BACK to a stale page and break the newer load.
+                if (s.id !== id || s.url !== catchUpUrl) return;
+                if (!retried) { navigate(true); return; }
+                settle(s, e);
+              }
+            );
+          };
+          navigate(false);
         }
       }, function (err) {
         s.opening = false;
@@ -281,10 +295,15 @@
         // the first term that hides the guest, sent with the verdict so the host can log each visibility change with its cause
         var reason = !isConnected(s.el) ? 'detached' : !(b.width > 0 && b.height > 0) ? 'no-rect' : s.failed ? s.failed : !s.loadedOnce ? 'not-loaded' : 'shown';
         var visible = reason === 'shown';
-        if (s.visible !== visible || !sameBounds(s.bounds, b)) sendBounds(s, b, visible, reason);
+        var place = placeFor(s, b);
+        if (s.visible !== visible || !sameBounds(s.bounds, place)) sendBounds(s, place, visible, reason);
       }
       return still;
     }
+    // A hidden tab measures 0x0 (display:none). That is not a size for the guest page: it keeps the last rect it had and is only hidden
+    // (T-31-A15 P3: the room divided by a zero height and the board re-laid out at zero width after every tab switch).
+    function hasArea(r) { return !!r && r.width > 0 && r.height > 0; }
+    function placeFor(s, b) { return hasArea(b) || !hasArea(s.bounds) ? b : s.bounds; }
     function sendBounds(s, b, visible, reason) {
       s.sending = true;
       s.retryLater = false;

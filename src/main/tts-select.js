@@ -131,11 +131,13 @@ function voiceProviderPrefs(settings, { ownerFlag = false } = {}) {
  * (a script no provider speaks: ja zh ko ru th ar hi). 'off' -> off:true, so the reply stays text only (voice-off-lang). A reply langOf cannot
  * tell ('latin', null, or no `reply` at all) keeps the isVietnamese(text) rule. A fixed voiceReplyLang is the user's choice and is never overridden.
  */
-function resolveVoice({ prefs, ownerFlag = false, isSay = false, text = '', reply = null } = {}) {
+function resolveVoice({ prefs, ownerFlag = false, isSay = false, text = '', reply = null, sayLang = null } = {}) {
   const p = prefs || {};
   let lang;
   if (isSay) {
-    lang = p.talkVoiceLang === 'vi' ? 'vi' : 'en'; // Zumi's own line: the chosen language, no detection (F3)
+    // Zumi's own line: the chosen language, no detection (F3). A line issued in its own language (T-31-DESK: a desk line
+    // is always 'vi', CONTRACT-DESK 4) keeps it.
+    lang = sayLang === 'vi' || sayLang === 'en' ? sayLang : p.talkVoiceLang === 'vi' ? 'vi' : 'en';
   } else {
     const rl = REPLY_LANGS.includes(p.voiceReplyLang) ? p.voiceReplyLang : 'auto';
     if (rl === 'auto' && reply && reply.voice === 'off') return { lang: String(reply.lang), providerId: 'off', off: true };

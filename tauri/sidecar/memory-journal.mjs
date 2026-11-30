@@ -17,7 +17,7 @@ export const MAX_ROWS = 500;
 export const KEEP_ROWS = 400;
 export const LIST_MAX = 200;
 export const ACTORS = ['person', 'agent'];
-export const WAYS = ['panel', 'chat', 'undo'];
+export const WAYS = ['panel', 'chat', 'undo', 'tidy'];
 export const SECRET_REASON = 'The earlier text contained sensitive text that was hidden, so it cannot be restored exactly.';
 
 /**
@@ -41,7 +41,7 @@ export function createJournal({ dir, now = Date.now, log = () => {}, redact, id 
   };
 
   /** Appends one row. Returns it, or null when it could not be written (logged). */
-  function record({ noteId, kind, actor, via, text, to, createdAt }) {
+  function record({ noteId, kind, actor, via, text, to, createdAt, run, aid }) {
     try {
       const kept = redact(text);
       const row = {
@@ -52,8 +52,11 @@ export function createJournal({ dir, now = Date.now, log = () => {}, redact, id 
       };
       // An edit also keeps the text it wrote (`to`), so an undo can tell the note still reads as that edit left it.
       if (typeof to === 'string') row.to = redact(to);
+      // The nightly tidy-up (via 'tidy'): its run id groups a night's rows; an archived row names its archive entry, which an undo restores.
+      if (typeof run === 'string') row.run = run;
+      if (typeof aid === 'string') row.aid = aid;
       // A deleted or edited note is put back from the row's text; a text the redaction changed would come back damaged.
-      if ((kind === 'deleted' || kind === 'edited') && kept !== text) { row.canRevert = false; row.revertUnavailableReason = SECRET_REASON; }
+      if ((kind === 'deleted' || kind === 'edited' || kind === 'archived') && kept !== text) { row.canRevert = false; row.revertUnavailableReason = SECRET_REASON; }
       fs.mkdirSync(dir, { recursive: true });
       if (lines === null) lines = readAll().length;
       fs.appendFileSync(file, `${JSON.stringify(row)}\n`, { mode: 0o600 });

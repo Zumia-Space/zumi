@@ -14,6 +14,14 @@ import { derive, closenessOf } from './derive.js';
 import { createProgressStore, isReadOnlyRun } from './store.js';
 import { MAX_LVL, NODES } from './catalog.js';
 import { PLACEHOLDER as P } from './constants.js';
+import { agentSwitchState } from './agent-derive.js';
+import { createAgentView } from './agent-view.js';
+
+/** W-42 (FABLE-SKILLS-IN-APP-PLAN section 6): the Zumi / Agent switch exists only in an owner build whose host has the read and redo ops.
+ *  A public build, or a host without the ops (Electron, an older Tauri preview), shows the tab exactly as before: no switch, no read. */
+export function agentAllowed(info, zumi) {
+  return Boolean(info && info.ownerAdmin === true) && agentSwitchState(zumi && zumi.agentSkills, null) === 'shown';
+}
 
 // Padlock on a locked node (concept A-2): static markup, no data.
 const LOCK_SVG = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -59,6 +67,19 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
   return e;
+}
+
+/** The two-part Zumi / Agent switch (a radio group in the app's segmented look); labels and the checked state are set on every paint. */
+function agentSwitch(onPick) {
+  const box = el('div', 'lang-switch sk-ag-switch');
+  box.setAttribute('role', 'radiogroup');
+  for (const m of ['zumi', 'agent']) {
+    const b = el('button');
+    b.type = 'button'; b.dataset.mode = m; b.setAttribute('role', 'radio');
+    b.addEventListener('click', () => onPick(m));
+    box.appendChild(b);
+  }
+  return box;
 }
 
 export function initSkills({ zumi, $, info, modelName = nameFromId, storage, onView = () => {} } = {}) {
@@ -195,14 +216,34 @@ export function initSkills({ zumi, $, info, modelName = nameFromId, storage, onV
     return f;
   }
 
+  // W-42: owner build only. `mode` is this session's choice; the Agent view reads the board each time it is shown.
+  let mode = 'zumi', agent = null, switchEl = null;
+  if (agentAllowed(info, zumi)) {
+    agent = createAgentView({
+      api: zumi.agentSkills,
+      repaint: () => paint(),
+      onRead: (r) => { if (agentSwitchState(zumi.agentSkills, r) === 'hidden') { agent = null; switchEl = null; mode = 'zumi'; } },
+    });
+    switchEl = agentSwitch((m) => { if (mode === m || !agent) return; mode = m; if (m === 'agent') agent.refresh(); else paint(); });
+  }
+  function paintSwitch() {
+    switchEl.setAttribute('aria-label', t('skills.agent.switch.label'));
+    for (const b of switchEl.children) { b.textContent = t(`skills.agent.switch.${b.dataset.mode}`); b.setAttribute('aria-checked', String(b.dataset.mode === mode)); }
+    return switchEl;
+  }
+
   function paint() {
+    const agentOn = mode === 'agent' && Boolean(agent);
+    headRoot.classList.toggle('sk-agent', agentOn); treeRoot.classList.toggle('sk-agent', agentOn);
+    if (agentOn) { headRoot.replaceChildren(paintSwitch(), agent.tasksFrame()); treeRoot.replaceChildren(agent.libraryFrame()); return; }
     if (!view || !hdr) return;
     if (!view.nodes.some((n) => n.id === selected)) { const orch = view.nodes.find((n) => n.id === 'crew.orchestrator'); selected = orch && orch.status === 'learned' ? orch.id : view.nodes[0].id; }
     headRoot.replaceChildren(headerFrame()); treeRoot.replaceChildren(treeFrame());
+    if (switchEl) headRoot.prepend(paintSwitch());
   }
 
   // Paint from the store first, then again once the three reads have been folded in: a slow IPC never leaves the cards empty.
-  async function refresh() { recompute(); paint(); await sync(); paint(); }
+  async function refresh() { if (mode === 'agent' && agent) { await agent.refresh(); return; } recompute(); paint(); await sync(); paint(); }
   const tab = document.querySelector('.tab[data-next="skills"]'); // added by next/boot.js, which also owns the switch to the page
   if (tab) tab.addEventListener('click', refresh);
   onLocaleChange(paint);

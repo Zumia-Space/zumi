@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkOutDir } from './lib/check-out-dir.mjs';
 import { runRules, inboxLine, ownerSignals, W1_LAG_MS } from '../src/main/watch-rules.mjs';
-import { createWatchHost } from '../src/main/watch-host.mjs';
+import { createWatchHost, watchLevelOf } from '../src/main/watch-host.mjs';
 import { createSaidLog, RING_MAX } from '../src/main/said-log.mjs';
 import { createSpeechScheduler } from '../src/main/speech-scheduler.mjs';
 import { createAgentCore } from '../src/main/agent-core.mjs';
@@ -41,7 +41,7 @@ function board({ activeT31 = 8, w1 = false, w4Age = null, w4Role = 'owner', wait
   };
 }
 
-function harness({ cad = {}, settings = {}, memo = null, clock = { t: T0 }, status = () => 200 } = {}) {
+function harness({ cad = {}, settings = { watchLevel: 'on' }, memo = null, clock = { t: T0 }, status = () => 200 } = {}) {
   const relays = []; const says = [];
   const host = createWatchHost({
     relay: async (body) => { relays.push({ op: 'inbox.submit', body }); return { status: status() }; },
@@ -121,11 +121,11 @@ function harness({ cad = {}, settings = {}, memo = null, clock = { t: T0 }, stat
   ok(cap.relays.length === 9, 'the rest go on the next poll', String(cap.relays.length));
   // one send at a time (the bridge's request_id is the millisecond clock)
   let cur = 0, peak = 0, sent = 0;
-  const ser = createWatchHost({ relay: async () => { cur++; peak = Math.max(peak, cur); await new Promise((r) => setTimeout(r, 2)); cur--; sent++; return { status: 200 }; }, say: () => ({ action: 'speak' }), rhythm: () => ({}), settings: () => ({}), now: () => T0 });
+  const ser = createWatchHost({ relay: async () => { cur++; peak = Math.max(peak, cur); await new Promise((r) => setTimeout(r, 2)); cur--; sent++; return { status: 200 }; }, say: () => ({ action: 'speak' }), rhythm: () => ({}), settings: () => ({ watchLevel: 'on' }), now: () => T0 });
   await ser.onState(many);
   for (let i = 0; i < 100 && sent < 5; i++) await new Promise((r) => setTimeout(r, 20));
   ok(sent === 5 && peak === 1, 'relays go one at a time', { sent, peak });
-  const none = createWatchHost({ say: () => ({ action: 'speak' }), rhythm: () => ({}), settings: () => ({}), now: () => T0 });
+  const none = createWatchHost({ say: () => ({ action: 'speak' }), rhythm: () => ({}), settings: () => ({ watchLevel: 'on' }), now: () => T0 });
   const nr = await none.onState(board());
   ok(nr.relayed.length === 0 && none.feed().length === 1, 'no relay handed (public build): no inbox attempt, the card still works');
   const own = board({ activeT31: 1 });
@@ -216,7 +216,7 @@ function harness({ cad = {}, settings = {}, memo = null, clock = { t: T0 }, stat
   ok(lines.every((l) => Object.keys(l).join(',') === 't,kind,text'), 'said.jsonl: {t, kind, text} only');
   // through agent-core + the scheduler, as the hosts wire it
   const cdir = path.join(root, 'core'); fs.mkdirSync(cdir, { recursive: true });
-  let settings = { talkLevel: 'normal', talkQuietHours: { on: false, start: '22:30', end: '07:30' } };
+  let settings = { talkLevel: 'normal', talkQuietHours: { on: false, start: '22:30', end: '07:30' }, watchLevel: 'on' }; // switched on by hand
   const clock = { t: new Date(2026, 10, 2, 10, 0, 0).getTime() };
   const emitted = [];
   let sched = null;
@@ -248,6 +248,19 @@ function harness({ cad = {}, settings = {}, memo = null, clock = { t: T0 }, stat
   await core.onBoardState(board({ at: clock.t }));
   ok(relays.length === before && core.watchFeed().length === 0, 'agent-core with watchLevel off: no relay, empty card');
   ok(core.handlers['watch.setLevel']('loud').watchLevel === 'off', 'watch.setLevel refuses an unknown level');
+  // T-31-A16-INT (CoS 24-11): the watcher is OFF unless the person turns it on. A profile with no watchLevel (the owner's, and every new
+  // one) makes no live-board inbox write and says no watch line on a read that would raise a finding; the Settings card shows it off.
+  const ddir = path.join(root, 'core-default'); fs.mkdirSync(ddir, { recursive: true });
+  let dset = { talkLevel: 'normal', talkQuietHours: { on: false, start: '22:30', end: '07:30' } };
+  const drelays = [], dsaid = [];
+  const dcore = createAgentCore({
+    dataDir: ddir, settings: () => dset, saveSettings: (p) => { dset = { ...dset, ...p }; return dset; },
+    idleSeconds: () => 5, now: () => clock.t, say: (k, p) => { dsaid.push(k); return { action: 'speak' }; },
+    relay: async (op, body) => { drelays.push({ op, body }); return { status: 200 }; },
+  });
+  await dcore.onBoardState(board({ at: clock.t }));
+  ok(drelays.length === 0 && !dsaid.includes('watch') && dcore.watchFeed().length === 0, 'default settings: a board read with a finding makes no live-board inbox write, no watch line, no card', { relays: drelays.length, said: dsaid });
+  ok(dcore.handlers['watch.setLevel'] && watchLevelOf(dset) === 'off' && !('watchLevel' in dset), 'default settings: the watcher reads off and nothing was written to the profile', dset.watchLevel);
 }
 
 // ---------- 7. hud-host carries the watch list ----------
@@ -278,7 +291,7 @@ function harness({ cad = {}, settings = {}, memo = null, clock = { t: T0 }, stat
   w('task.create', 'T-31', { title: 'Zumi desktop app', status: 'doing', lane: 'Worker A', steps: Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, label: `step ${i}`, zone: 'build', state: 'active' })) });
   const results = [];
   const core = createAgentCore({
-    dataDir: path.join(root, 'scratch-core'), settings: () => ({ talkLevel: 'normal' }), saveSettings: (p) => p,
+    dataDir: path.join(root, 'scratch-core'), settings: () => ({ talkLevel: 'normal', watchLevel: 'on' }), saveSettings: (p) => p,
     say: () => ({ action: 'speak' }), now: () => Date.now(),
     relay: async (op, body) => { const r = b.write(owner, { version: 1, request_id: `zumi-relay-check-${++n}`, op, ...body }); results.push({ op, r }); return { status: r && r.ok === false ? 400 : 200 }; },
   });

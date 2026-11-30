@@ -1,6 +1,6 @@
 // The room videos inside an unpacked installer (scripts/check-tauri-installer-payload.mjs --out <dir>) against its flavour, for the
-// release workflow. public and official: no .mp4 at all (slim installer, owner 11-11 mkt-q1: the 7 built-in rooms are Marketplace
-// packs). The pin check stays for a flavour that is given rooms.
+// release workflow. public: no .mp4 at all. official: exactly the Cozy study video, pinned (0.3.9, owner 28-11); the other 6 built-in
+// rooms are Marketplace packs.
 //   node scripts/installer-room-videos.mjs <payload dir> official|public
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function roomVideoProblems(dir, flavour, manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'rooms-video', 'rooms.json'), 'utf8'))) {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const found = walk(dir).filter((f) => /\.mp4$/i.test(f));
-  const want = [];
+  // official (0.3.9, owner 28-11): exactly the default room's video, pinned; public: none.
+  const want = flavour === 'official' ? manifest.rooms.filter((r) => r.id === 'cozy-study') : [];
   const problems = [];
   for (const f of found) {
     const r = want.find((x) => x.file === path.basename(f));

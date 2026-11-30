@@ -8,7 +8,8 @@ import { derive, lvlOf, closenessOf } from '../src/renderer/next/skills/derive.j
 import { NODES, BRANCHES, MAX_LVL } from '../src/renderer/next/skills/catalog.js';
 import { createProgressStore, upgrade, freshState, isReadOnlyRun, RUN_MODE_FLAGS, localDate, dayMinus } from '../src/renderer/next/skills/store.js';
 import { PROGRESS_KEY, WRITE_EVERY_MS, PLACEHOLDER as P } from '../src/renderer/next/skills/constants.js';
-import { rolesOf, gestureCount, modelLine, levelPct, ringLit, xpSegments } from '../src/renderer/next/skills/page.js';
+import * as SKILLS_PAGE from '../src/renderer/next/skills/page.js';
+const { rolesOf, gestureCount, modelLine, levelPct, ringLit, xpSegments } = SKILLS_PAGE;
 import { t, TABLES } from '../src/renderer/i18n.js';
 import { readFileSync } from 'node:fs';
 
@@ -70,6 +71,21 @@ for (const [name, fixture, want] of TABLE) {
   ok(v.learned === 3 && v.total === 8, 'view: learned / total counts', { learned: v.learned, total: v.total });
   ok(v.nodes.every((n) => n.label === `skills.node.${n.id}` && n.how === `skills.how.${n.id}`), 'node: labels are i18n keys only (no text in the catalog)');
   ok(JSON.stringify(derive({}).nodes) === JSON.stringify(derive({}).nodes), 'derive: pure (same fixture, same output)');
+}
+
+// ---------- W-42 phase 5: the Agent view is owner-only (FABLE-SKILLS-IN-APP-PLAN section 6) ----------
+{
+  const api = { read: async () => ({ ok: true }), redo: async () => ({ ok: true }) };
+  const allowed = SKILLS_PAGE.agentAllowed;
+  ok(typeof allowed === 'function', 'W-42: page.js exports agentAllowed(info, zumi)');
+  if (typeof allowed === 'function') {
+    ok(allowed({ ownerAdmin: false }, { agentSkills: api }) === false, 'W-42: a public build never draws the Zumi / Agent switch (the tab stays as today), even if the op exists');
+    ok(allowed({ ownerAdmin: true }, {}) === false && allowed({ ownerAdmin: true }, { agentSkills: { read: api.read } }) === false, 'W-42: an owner build without the read and redo ops draws no switch (no dead control)');
+    ok(allowed({ ownerAdmin: true }, { agentSkills: api }) === true, 'W-42: an owner build with the ops draws the switch');
+    ok(allowed(null, { agentSkills: api }) === false && allowed({ ownerAdmin: 'yes' }, { agentSkills: api }) === false, 'W-42: ownerAdmin must be exactly true');
+  }
+  const pageSrc = readFileSync(new URL('../src/renderer/next/skills/page.js', import.meta.url), 'utf8');
+  ok(/agentAllowed\(info, zumi\)/.test(pageSrc), 'W-42: initSkills decides the switch through agentAllowed(info, zumi) only');
 }
 
 // ---------- AC-S6 (capability): Mind hidden without window.zumi.memory ----------

@@ -67,9 +67,10 @@ if (fs.existsSync(ROOM_JSON)) {
   ok(check.ok === true, 'checkRoomJsonFile accepts the pinned room.json + plates', JSON.stringify(check.refused || check.warnings));
 }
 
-// ---- 5: the nochair variants plateNoChair declares are confirmed unconsumed by any loader/checker code --
-// `grep -rln "plateNoChair" src scripts` returns only room.json's own data (via room-check.mjs's generic JSON
-// read), no code path reads the key -- so their absence from the pinned bundle is a non-issue, not a silent gap.
+// ---- 5: Night City's nochair variants (plateNoChair) are never consumed: no loader in src/ reads the key, and the one reader
+// (OSS-02 0.3.9, GATE-REV2 C10: tauri/sidecar/boot-reads.mjs roomNoChairPlate) uses a room's plateNoChair only when that file is
+// in the room's validated copy -- which holds only the model and the plates (referencedAssets), so Night City's absent variants can
+// never be served and their absence from the pinned bundle stays a non-issue. The Cozy base names its own plate (the same file).
 function grepTree(dir, needle) {
   const hits = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -80,8 +81,17 @@ function grepTree(dir, needle) {
   }
   return hits;
 }
-const nochairHits = [...grepTree(path.join(ROOT, 'src'), 'plateNoChair'), ...grepTree(path.join(ROOT, 'scripts'), 'plateNoChair')];
-ok(nochairHits.length === 0, 'plateNoChair is not read by any loader/checker code (optional/inert, safe to omit from the pin)', JSON.stringify(nochairHits));
+const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
+const nochairHits = [...grepTree(path.join(ROOT, 'src'), 'plateNoChair'), ...grepTree(path.join(ROOT, 'tauri', 'sidecar'), 'plateNoChair'), ...grepTree(path.join(ROOT, 'scripts'), 'plateNoChair')].map(rel);
+// the only readers allowed: the sidecar's room-owned chair plate, and the check that builds the Cozy fixture
+ok(nochairHits.every((h) => ['tauri/sidecar/boot-reads.mjs', 'scripts/check-cozy-default.mjs'].includes(h)) && nochairHits.includes('tauri/sidecar/boot-reads.mjs'), 'plateNoChair is read only by the sidecar\'s room-owned chair plate (boot-reads.mjs) and no src/ loader', JSON.stringify(nochairHits));
+const brSrc = fs.readFileSync(path.join(ROOT, 'tauri', 'sidecar', 'boot-reads.mjs'), 'utf8');
+ok(/isRegularFile\(path\.join\(path\.dirname\(served\), rel\)\)/.test(brSrc), 'that reader serves a plateNoChair only when the file is in the room\'s validated copy (Night City\'s variants never are)');
+if (fs.existsSync(ROOM_JSON)) {
+  const nc = JSON.parse(fs.readFileSync(ROOM_JSON, 'utf8'));
+  const missing = Object.values(nc.views).map((v) => v.plateNoChair).filter((f) => f && !fs.existsSync(path.join(PIN_DIR, f)));
+  ok(missing.length === Object.values(nc.views).filter((v) => v.plateNoChair).length, 'Night City\'s plateNoChair variants are not in the pinned bundle (so no copy can hold them)', JSON.stringify(missing));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

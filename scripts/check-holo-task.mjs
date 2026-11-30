@@ -1,7 +1,8 @@
 // T-31 alpha.3 R3 gate (pure Node, no browser, no Electron): the holo panel draws the LIVE task from the board feed, never a demo page.
 //   node scripts/check-holo-task.mjs   (npm run check:holo-task)
 // New file by CoS rule A (alpha.3): these assertions used to be sections of scripts/check-float-holo.mjs, which stays frozen.
-//   1. HoloScreen.setFeed + drawTask (a recording 2D context captures every fillText): title, STEP n/m . p% DONE, English state words, the board's step
+//   1. HoloScreen.setFeed + drawTask (a recording 2D context captures every fillText): title, PHASE d/t . p% (the server's phase progress,
+//      J-05 hoi-thu-bao; was STEP n/m), English state words, the board's step
 //      label, the last 3 finished steps, first active row wins, no NaN, no redraw on an identical feed, the glance, NO LIVE TASK on an empty feed
 //   2. the wiring: hud.js hands the feed to onHoloFeed, app.js points it at holo.setFeed (each line removed turns this red)
 //   3. the accent pin (setPageAccent/pinPage) and the removal of the demo pages, their clock and the PILOT tag
@@ -44,7 +45,7 @@ const ok = (cond, msg, detail) => { if (cond) pass++; else fail++; console.log(`
     const texts = () => calls.filter((c) => c.op === 'text').map((c) => c.s);
     const fixture = {
       id: 'T-FIX-1', title: 'Fixture task: render the demo', status: 'working', at: '2026-10-29T10:00:00Z',
-      step: 'Buoc 19 - kiem tra khung hinh', stepId: 's19', stepState: 'active', doneCount: 19, stepTotal: 37,
+      step: 'Buoc 19 - kiem tra khung hinh', stepId: 's19', stepState: 'active', doneCount: 19, stepTotal: 37, progress: { done: 19, total: 37 },
       steps: [], log: [
         { label: 'Step A', from: 'active', to: 'done', at: '2026-10-29T09:00:00Z' },
         { label: 'Step B', from: 'active', to: 'done', at: '2026-10-29T09:10:00Z' },
@@ -59,7 +60,7 @@ const ok = (cond, msg, detail) => { if (cond) pass++; else fail++; console.log(`
       holo.setFeed([fixture]);
       ok(holo.state().pageName === 'task', "R3 (a): after setFeed([fixture]) state().pageName is 'task'", holo.state().pageName);
       ok(texts().some((s) => s.startsWith('Fixture task')), 'R3 (a): the drawn canvas carries the task title', texts());
-      ok(texts().includes('STEP 19/37 · 51% DONE'), 'R3 (a): line 2 reads STEP 19/37 · 51% DONE (doneCount/stepTotal, nothing invented)', texts());
+      ok(texts().includes('PHASE 19/37 · 51% DONE'), 'R3 (a): line 2 reads PHASE 19/37 · 51% DONE (the server progress field, nothing invented)', texts());
       ok(texts().includes('WORKING'), 'R3 (a): line 3 is the English state word for stepState active (WORKING)', texts());
       ok(texts().some((s) => s.includes('Buoc 19')), "R3 (a): line 4 is the board's own step label, as written", texts());
       ok(texts().includes('DONE · Step E') && texts().includes('DONE · Step B') && texts().includes('DONE · Step C') && !texts().includes('DONE · Step A') && !texts().includes('DONE · Step D'),
@@ -72,8 +73,8 @@ const ok = (cond, msg, detail) => { if (cond) pass++; else fail++; console.log(`
       calls.length = 0;
       holo.setFeed([{ ...fixture, id: 'T-FIX-2', title: 'Idle task', stepState: 'todo' }, fixture]);
       ok(texts().some((s) => s.startsWith('Fixture task')) && !texts().includes('Idle task'), 'R3 (a): with several rows the first stepState active wins over the first row', texts());
-      calls.length = 0; holo.setFeed([{ ...fixture, doneCount: 0, stepTotal: 0 }]);
-      ok(texts().some((s) => s.startsWith('STEP 0/0')) && !texts().some((s) => /NaN|Infinity/.test(s)), 'R3 (a): a task with no steps never prints NaN/Infinity', texts());
+      calls.length = 0; holo.setFeed([{ ...fixture, doneCount: 0, stepTotal: 0, progress: { done: 0, total: 0 } }]);
+      ok(texts().some((s) => s.startsWith('PHASE 0/0')) && !texts().some((s) => /NaN|Infinity/.test(s)), 'R3 (a): a task with zero phases never prints NaN/Infinity', texts());
       // redraw only when the chosen fields change (the 20 s poll re-sends the same rows)
       calls.length = 0; holo.setFeed([fixture]); const first = calls.length;
       calls.length = 0; holo.setFeed([JSON.parse(JSON.stringify(fixture))]);
@@ -82,9 +83,9 @@ const ok = (cond, msg, detail) => { if (cond) pass++; else fail++; console.log(`
       let glances = 0;
       holo.glance = () => { glances++; }; holo.screenNdc = () => ({ x: 0, y: 0 });
       const settle = () => new Promise((res) => setTimeout(res, 220));
-      holo.on = true; holo.setFeed([{ ...fixture, doneCount: 1 }]); await settle();
+      holo.on = true; holo.setFeed([{ ...fixture, progress: { done: 1, total: 37 } }]); await settle();
       ok(glances === 1, 'R3 (a): a changed task makes her glance at the panel once (120 ms later)', glances);
-      holo.on = false; holo.setFeed([{ ...fixture, doneCount: 2 }]); await settle();
+      holo.on = false; holo.setFeed([{ ...fixture, progress: { done: 2, total: 37 } }]); await settle();
       ok(glances === 1, 'R3 (a): no glance while the panel is hidden (seated, not working)', glances);
       holo.on = true; holo.setFeed([]); await settle();
       ok(glances === 1, 'R3 (a): no glance at NO LIVE TASK', glances);

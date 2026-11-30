@@ -131,6 +131,9 @@ const texts = (el) => el.children.map((x) => x.textContent);
   const ctl = initAgentChat(z, f.$, { doc: f.doc, t, apply: () => {} });
   ok(ctl !== null && f.$('agent-strip') && f.$('agent-mode') && f.$('agent-stop') && f.$('agent-chips') && f.$('agent-confirm') && f.$('agent-activity'), 'the strip, the confirm card and the Activity panel are built');
   ok(f.composer.children.indexOf(f.$('agent-strip')) < f.composer.children.indexOf(f.msg), 'the strip sits above the chat box');
+  // T-31-A15 P3: a 3D room is a native guest over the stage, so a panel on the stage opens UNDER it; Activity opens in the chat block instead.
+  ok(f.composer.children.includes(f.$('agent-activity')) && !f.stage.children.includes(f.$('agent-activity')) && f.composer.children.indexOf(f.$('agent-activity')) < f.composer.children.indexOf(f.msg),
+    'the Activity panel opens inside the chat block, above the box, never on the stage', { inComposer: f.composer.children.includes(f.$('agent-activity')), onStage: f.stage.children.includes(f.$('agent-activity')) });
   ok(initAgentChat(z, f.$, { doc: f.doc, t, apply: () => {} }) === null, 'a second init builds nothing');
   ok(f.$('agent-stop').hidden === true && f.$('agent-activity').hidden === true && f.$('agent-confirm').hidden === true, 'Stop, the panel and the card start hidden');
   ok(ctl.take('open notepad') === false && !z.calls.some((x) => x[0] === 'start'), 'switch off: the sentence is left to the chat brain');

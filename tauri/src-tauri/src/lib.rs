@@ -1007,6 +1007,10 @@ fn handle_sidecar_request(app: &AppHandle, rpc: &Rpc, msg: &Value) {
                 Err("not_selftest".to_string())
             };
         }
+        // alpha.16 L4: the person answered a run's card; the chain's next run starts (agent_host::resume, never a page rpc).
+        if method == agent_host::HOST_RESUME {
+            return agent_host::resume(app, args);
+        }
         let owner = request_owner(rpc);
         open_path::dispatch_host_request(
             method,
@@ -1250,6 +1254,8 @@ fn app_open_target(method: &str) -> Option<&'static str> {
         "links.open" => Some("__host.linkVerdict"),
         // CT-01: the Content tab's compose link (owner flavour; a public sidecar has no verdict method, so nothing opens).
         "content.openCompose" => Some("__host.contentComposeVerdict"),
+        // ACC-01 T16: the nick-sets panel names a set id; the sidecar answers that set's https view_url (owner flavour only).
+        "acc.openView" => Some("__host.accViewVerdict"),
         _ => None,
     }
 }
@@ -2011,10 +2017,11 @@ mod tests {
         assert_eq!(app_open_target("talk.openGuide"), Some("__host.voiceGuideVerdict"));
         assert_eq!(app_open_target("links.open"), Some("__host.linkVerdict"));
         assert_eq!(app_open_target("content.openCompose"), Some("__host.contentComposeVerdict"));
-        for other in ["board.liveOpen", "__host.aiKeyPageVerdict", "ai.openKeyPage ", "ai.setProvider", "talk.openGuide ", "links.list", "__host.linkVerdict", "content.week", "__host.contentComposeVerdict", ""] {
+        assert_eq!(app_open_target("acc.openView"), Some("__host.accViewVerdict"));
+        for other in ["board.liveOpen", "__host.aiKeyPageVerdict", "ai.openKeyPage ", "ai.setProvider", "talk.openGuide ", "links.list", "__host.linkVerdict", "content.week", "__host.contentComposeVerdict", "acc.sets", "acc.open", "__host.accViewVerdict", ""] {
             assert!(app_open_target(other).is_none(), "{other:?} must not be intercepted");
         }
-        for m in ["ai.openKeyPage", "talk.openSource", "talk.openGuide", "links.open"] {
+        for m in ["ai.openKeyPage", "talk.openSource", "talk.openGuide", "links.open", "acc.openView"] {
             assert!(rpc_allow_list::ALLOWED_METHODS.contains(&m), "{m} stays an inventory method");
         }
     }

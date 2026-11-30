@@ -18,7 +18,7 @@
 //
 // The panel is a CanvasTexture that shows ONE real thing: the live task from the board feed (T-31 alpha.3 R3).
 // setFeed(updates) takes the same rows the HUD gets (src/main/hud-feed.mjs) and draws drawTask(): the task title,
-// "STEP n/m . p% DONE" (doneCount/stepTotal, nothing invented), an English state word, the board's own current-step
+// "PHASE d/t . p% DONE" (the server's phase progress, nothing invented; "NO PHASES YET" without phases; the card is English like its state words), an English state word, the board's own current-step
 // label and the last finished steps. With no row it reads NO LIVE TASK -- never a demo page. On each content change
 // the light flickers (flickerEnvelope) and, while the panel is up, after 120 ms she glances at it -- the same
 // `board` quick-glance call the HUD uses (hud.js onCardClick), never while she is speaking.
@@ -284,13 +284,15 @@ export function taskView(updates) {
   const rows = Array.isArray(updates) ? updates.filter((u) => u && typeof u === 'object' && u.title) : [];
   const row = rows.find((u) => u.stepState === 'active') || rows[0];
   if (!row) return null;
-  const total = Number.isFinite(row.stepTotal) && row.stepTotal > 0 ? Math.floor(row.stepTotal) : 0;
-  const done = Number.isFinite(row.doneCount) && row.doneCount > 0 ? Math.min(Math.floor(row.doneCount), total || Infinity) : 0;
+  // SPEC-rev2 2 (J-05 hoi-thu-bao): phases done/total from the server's `progress` (hud-feed.mjs passes it through), never a count of steps.
+  const prog = row.progress && Number.isFinite(row.progress.total) && Number.isFinite(row.progress.done) ? row.progress : null;
+  const total = prog && prog.total > 0 ? Math.floor(prog.total) : 0;
+  const done = prog && prog.done > 0 ? Math.min(Math.floor(prog.done), total) : 0;
   const pct = total ? Math.round((done / total) * 100) : 0;
   const finished = (Array.isArray(row.log) ? row.log : []).filter((l) => l && l.to === 'done' && l.label).map((l) => String(l.label)); // log is oldest first
   return {
     title: String(row.title),
-    progress: `STEP ${done}/${total} · ${pct}% DONE`,
+    progress: prog ? `PHASE ${done}/${total} · ${pct}% DONE` : 'NO PHASES YET',
     pct,
     state: Object.prototype.hasOwnProperty.call(STATE_WORDS, row.stepState) ? STATE_WORDS[row.stepState] : '',
     tone: row.stepState === 'waiting' || row.stepState === 'blocked' ? row.stepState : '', // the chip colour (side panels' .state.s-waiting / .s-blocked)
@@ -448,6 +450,8 @@ export class HoloScreen {
     this.texture.premultiplyAlpha = true; // canvas pixels are premultiplied; unpremultiplied upload + NormalBlending greyed the text's antialiased edges
     // panel (0.42 x 0.26 m at scale 1); `placement` picks which offset/size update() uses (float by default).
     this.placement = 'float';
+    this.userOff = false;
+    this.screenAnchor = null;
     const { w: pw, h: ph, scale: panelScale } = panelSize('float', P);
     this._panelScale = panelScale;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({
@@ -570,10 +574,39 @@ export class HoloScreen {
   /** Float mode on/off: shows/hides the panel, and zeroes the light when off. On turn-off the rim garnish is
    *  restored; on turn-on the originals are captured. */
   setOn(on) {
-    this.on = Boolean(on);
+    this.on = Boolean(on) && !this.userOff; // T-31-DESK layout A: a panel the user folded or hid stays down whatever the signal says
     this.group.visible = this.on;
     if (this.on) { this.changeAt = -Infinity; this.captureRim(); }
     else { clearTimeout(this._glanceT); this.light.intensity = 0; this.restoreRim(); }
+  }
+
+  /** T-31-DESK layout A (owner fb-36881): the user folded or hid the Working panel ("Bảng" menu, desk-layout.js). Off takes it down now;
+   *  on only lifts the block -- the caller re-applies the working rule (app.js applyWorkPanel), so the panel comes back only when it is wanted. */
+  setUserOff(off) {
+    this.userOff = Boolean(off);
+    if (this.userOff && this.on) this.setOn(false);
+  }
+
+  /** T-31-DESK layout A: the seated panel takes the left rail's slot under Task updates instead of the spot beside her hips (in the
+   *  taller layout A room that spot sat behind the chat and over her arm). `fn` returns the slot in stage NDC, { x0, x1, y1 } (left, right,
+   *  top edge), or null to keep the hips placement; null clears it. The panel keeps its depth (the hips placement's), so the light still
+   *  reaches her from beside her; only its screen spot and its scale change. Float mode is never anchored. */
+  setScreenAnchor(fn) { this.screenAnchor = typeof fn === 'function' ? fn : null; if (!this.screenAnchor) this.group.scale.setScalar(1); }
+
+  _fitAnchor() {
+    const a = this.placement === 'seated' && this.screenAnchor ? this.screenAnchor() : null;
+    const p = this.mesh.geometry && this.mesh.geometry.parameters;
+    if (!a || !p || !(a.x1 > a.x0) || !Number.isFinite(a.y1)) { if (this.group.scale.x !== 1) { this.group.scale.setScalar(1); this.group.updateMatrixWorld(true); } return; }
+    const z = this.group.position.clone().project(this.camera).z; // the depth the hips placement gives, in NDC
+    if (!(z > -1 && z < 1)) return;
+    const at = (x, y) => new THREE.Vector3(x, y, z).unproject(this.camera);
+    const perX = at(0.5, 0).distanceTo(at(-0.5, 0)); // metres per NDC unit at that depth
+    const perY = at(0, 0.5).distanceTo(at(0, -0.5));
+    const scale = ((a.x1 - a.x0) * perX) / p.width;
+    const hNdc = (p.height * scale) / perY;
+    this.group.scale.setScalar(scale);
+    this.group.position.copy(at((a.x0 + a.x1) / 2, a.y1 - hNdc / 2));
+    this.group.updateMatrixWorld(true);
   }
 
   /** Dev/test hook: hold the panel's own accent (cyan or amber, setPageAccent) so a clip keeps one accent for its
@@ -704,6 +737,7 @@ export class HoloScreen {
     // flat and upright on screen (alpha.10): square to the camera, never turned toward her head
     faceCamera(this.group, this.camera);
     this.group.updateMatrixWorld(true);
+    this._fitAnchor();
     if (this.stageWidth) { const rect = this.screenRect(); if (rect) this.setScreenWidth((rect.x1 - rect.x0) / 2 * this.stageWidth()); }
 
     // light: at the panel centre, 0.05 m toward her

@@ -62,7 +62,9 @@ const HOST_ONLY = ['__host.guestDecide', '__host.decideExternalUrl', '__host.log
   '__host.resolveAsset',
   // R6e: the Rust agent loop's turn log and note correction. No renderer code calls them, and a page that could would plant "earlier chats"
   // that recall quotes, or rewrite a note without the person's Edit: host-only, like __host.modelTurn.
-  '__host.memoryAddTurn', '__host.memoryCorrect'];
+  '__host.memoryAddTurn', '__host.memoryCorrect',
+  // alpha.16 L4: the Rust agent loop's ask.user raises its card here. A page that could call it would raise a card (the page never does).
+  '__host.cardsAsk'];
 const inventoryText = fs.readFileSync(INVENTORY, 'utf8');
 for (const name of HOST_ONLY) {
   ok(!methods.includes(name), `${name} is not in the generated allow-list`);
@@ -74,6 +76,18 @@ for (const name of ['memory.addTurn', 'memory.correct']) {
 }
 ok(!/__host/.test(fs.readFileSync(path.join(ROOT, 'tauri', 'shim', 'zumi-shim.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'tauri', 'shim', 'webview-element.js'), 'utf8')), 'the renderer shims never name a __host method');
 
+// T-31-DESK P4 (CONTRACT-DESK 6): the page reaches the desk through exactly two invokes and one event. The write to the board stays in the
+// host: no rpc names an op, a task, a relay or a commit, and the card store's commit is host code (setCommit), never an rpc.
+{
+  const channels = eventChannelNames(inventory);
+  ok(methods.includes('desk.list') && methods.includes('desk.askback'), 'desk: desk.list and desk.askback are in the allow-list');
+  ok(channels.includes('desk:change') && committed.includes('"desk:change"'), 'desk: the desk:change event channel is generated and committed');
+  const deskNames = (inventory.apis || []).map((a) => a.name).filter((m) => m.startsWith('desk.')).sort();
+  ok(deskNames.join() === 'desk.askback,desk.list,desk.onChange', 'desk: the inventory holds exactly desk.list, desk.askback and desk.onChange', deskNames.join());
+  ok(!methods.some((m) => /^(cards\.(commit|setCommit|open|drop))$|relay|feedback|ask\.answer/.test(m)), 'desk: no rpc names a commit, a card raise, the relay or a board op');
+  const shim = fs.readFileSync(path.join(ROOT, 'tauri', 'shim', 'zumi-shim.js'), 'utf8');
+  ok(/"desk": \{/.test(shim) && shim.includes('$invoke("desk.askback"'), 'desk: the shim exposes zumi.desk');
+}
 const lib = fs.readFileSync(LIB, 'utf8');
 ok(/rpc_allow_list::ALLOWED_METHODS\.contains/.test(lib), 'the rpc command gates on ALLOWED_METHODS');
 ok(/mod rpc_allow_list;/.test(lib), 'lib.rs declares the rpc_allow_list module');

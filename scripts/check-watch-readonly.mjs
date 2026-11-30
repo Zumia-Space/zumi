@@ -56,7 +56,10 @@ const hostSrc = fs.readFileSync(path.join(ROOT, 'src/main/watch-host.mjs'), 'utf
 const relayCallLines = hostSrc.split('\n').filter((l) => !/^\s*\/\//.test(l) && /relay\(/.test(l));
 ok(relayCallLines.length === 1 && /await relay\(\{ target_id: f\.task, data:/.test(hostSrc), 'static: the one relay call passes only a body (it cannot name an op)');
 const coreSrc = fs.readFileSync(path.join(ROOT, 'src/main/agent-core.mjs'), 'utf8');
-ok(/relay: typeof relay === 'function' \? \(body\) => relay\('inbox\.submit', body\) : null,/.test(coreSrc) && (coreSrc.match(/\brelay\(/g) || []).length === 1, 'static: agent-core hands the watcher a wrapper with inbox.submit fixed, and calls relay nowhere else');
+// T-31-DESK P4: agent-core also hands the desk two wrappers, each with its op fixed (ask.answer, feedback.add). Every relay call names a
+// literal op, inbox.submit exactly once (the watcher's), and no call passes an op its caller chose.
+const coreRelayCalls = coreSrc.match(/\brelay\([^,)]*/g) || [];
+ok(/relay: typeof relay === 'function' \? \(body\) => relay\('inbox\.submit', body\) : null,/.test(coreSrc) && coreRelayCalls.filter((c) => c === "relay('inbox.submit'").length === 1 && coreRelayCalls.every((c) => /^relay\('(inbox\.submit|ask\.answer|feedback\.add)'$/.test(c)), 'static: agent-core hands the watcher a wrapper with inbox.submit fixed; every other relay call names a fixed desk op', coreRelayCalls.join(' | '));
 ok(!/^\s*import\b/m.test(fs.readFileSync(path.join(ROOT, 'src/main/watch-rules.mjs'), 'utf8')), 'static: watch-rules.mjs imports nothing');
 
 // ---------- c. negative: the scanner bites ----------
@@ -94,7 +97,7 @@ const host = createWatchHost({
   relay: async (first) => { ops.add(String(first)); relayCalls++; return { status: 200 }; },
   say: () => { lines++; return { action: 'speak' }; },
   rhythm: () => ({ batchMs: 15 * MIN, repeatMs: HOUR, receiptMs: 30 * MIN, nudgeBudgetToday: 12 }),
-  settings: () => ({}), now: () => clock.t,
+  settings: () => ({ watchLevel: 'on' }), // the watcher's read-only proof needs it on (default off since T-31-A16-INT) now: () => clock.t,
 });
 for (let i = 0; i < 40; i++) { await host.onState(fixture); clock.t += 10 * MIN; await new Promise((r) => setImmediate(r)); }
 ok(relayCalls === 3, 'dynamic: 40 polls over all rules -> one relay per finding (W1, W3b, W4)', { relayCalls });
@@ -102,7 +105,7 @@ ok(ops.size === 1 && ops.has('[object Object]'), 'dynamic: the host passes a bod
 { // through the real agent-core, as the hosts wire it: what reaches the RELAY channel
   const seen = new Set(); let t = T0;
   const dir = path.join(out, 'core'); fs.mkdirSync(dir, { recursive: true });
-  const c = createAgentCore({ dataDir: dir, settings: () => ({ talkLevel: 'normal' }), saveSettings: (p) => p, say: () => ({ action: 'speak' }), now: () => t, relay: async (op) => { seen.add(op); return { status: 200 }; } });
+  const c = createAgentCore({ dataDir: dir, settings: () => ({ talkLevel: 'normal', watchLevel: 'on' }), saveSettings: (p) => p, say: () => ({ action: 'speak' }), now: () => t, relay: async (op) => { seen.add(op); return { status: 200 }; } });
   for (let i = 0; i < 20; i++) { await c.onBoardState(fixture); t += 10 * MIN; await new Promise((r) => setImmediate(r)); }
   ok(seen.size === 1 && seen.has('inbox.submit'), 'dynamic: through agent-core the RELAY channel sees exactly {inbox.submit}', [...seen]);
 }

@@ -23,7 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
-import { stageRoomVideos, stageRoomPackSeed, stageFlavourFile, stageInstallManifest, stripOfficialManifest, verifyStagedFlavour } from './flavour-stage.mjs';
+import { OFFICIAL_DEFAULT_ROOMS, stageRoomVideos, stageRoomPackSeed, stageFlavourFile, stageInstallManifest, stripOfficialManifest, verifyStagedFlavour } from './flavour-stage.mjs';
 import { stageNextUiFlag } from './next-ui-stage.mjs';
 
 const { stageIntoTauriBundle, verifyStagedDefaultModel } = createRequire(import.meta.url)('../scripts/lib/default-vrm.cjs');
@@ -198,6 +198,8 @@ function main() {
   // the rest of assets/** (models, clips). Box re-probe 2ef16d1, finding 5.
   const laneboardFiles = copyTracked('vendor/laneboard');
   const pinnedRoomFiles = copyTracked('resources-pinned/room-v2');
+  // OSS-02 0.3.9: the Cozy study base room, the official default (Zumi-only: dropped from a public stage by the filter above)
+  const cozyBaseFiles = copyTracked('resources-pinned/room-cozy');
   const modelFiles = copyTracked('assets/models');
   const clipFiles = copyTracked('assets/clips');
 
@@ -221,9 +223,11 @@ function main() {
   // 3c5. T-31 3a-3 (GATE-SEC C4): next-ui.json beside the host exe, ONLY when the renderer was built with the next-version UI. The sidecar reads it
   // (fail-closed) to decide whether Brain's three board calls exist. flavour.json and verifyStagedFlavour are not touched.
   stageNextUiFlag(stage, path.join(repo, 'build', 'renderer'));
-  // Owner / selftest builds carry the 7 built-in rooms. The official installer carries none since the slim installer (owner 11-11
-  // mkt-q1, T-31-ROOM-slim): they install from the Marketplace as room.<id> packs.
-  if (flavour !== 'public' && flavour !== 'official') {
+  // Owner / selftest builds carry the 7 built-in rooms. The official installer carries ONE since 0.3.9 (owner 28-11), the Cozy study;
+  // the other 6 install from the Marketplace as room.<id> packs.
+  if (flavour === 'official') {
+    try { roomVideos = stageRoomVideos(stage, { only: OFFICIAL_DEFAULT_ROOMS }).count; } catch (e) { fail(e.message); }
+  } else if (flavour !== 'public') {
     try { roomVideos = stageRoomVideos(stage).count; } catch (e) { fail(e.message); }
   }
   // 3c6. the Room pack, owner / selftest only, from ZUMI_ROOM_PACK_SEED (the folder build-pack.mjs writes); before the install manifest below.

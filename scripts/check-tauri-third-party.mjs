@@ -102,7 +102,8 @@ if (flavour !== 'public') {
   units.push({ path: `models/${pin.licenceNoticeFile}`, src: null, size: null, flavour: 'owner' });
   const rooms = readJson('assets/rooms-video/rooms.json');
   // owner / selftest only: the 7 built-in rooms (owner 03-11). The slim official installer (owner 11-11 mkt-q1) has none: they are packs.
-  if (flavour !== 'official') for (const r of rooms.rooms) units.push({ path: `${rooms.packagedDir}/${r.file}`, src: null, size: r.bytes, pinSha: r.sha256, flavour: 'owner' });
+  // 0.3.9 (owner 28-11): the official installer carries the one default room, cozy-study.
+  for (const r of rooms.rooms) if (flavour !== 'official' || r.id === 'cozy-study') units.push({ path: `${rooms.packagedDir}/${r.file}`, src: null, size: r.bytes, pinSha: r.sha256, flavour: 'owner' });
 }
 // frontendDist: what is on disk (untracked files included)
 let uiCount = 0;
@@ -119,7 +120,7 @@ for (const [k, a] of Object.entries(attested)) {
   if (bad.length) addProblem('ATTEST-INCOMPLETE', k, `owner attestation lacks non-empty: ${bad.join(', ')} (needs source, date)`);
 }
 // public: no video at all. official: only the built-in rooms rooms.json pins (isOfficialDenied names them one by one).
-if (forPublic) for (const u of units) if (/\.mp4$/i.test(u.path) && (flavour === 'public' || isOfficialDenied(u.path))) addProblem('VIDEO-IN-PUBLIC', u.path, flavour === 'public' ? 'room videos ship in the official and owner installers only; they must be absent from a public (source) build' : 'only the 7 built-in room videos may ship in the official installer');
+if (forPublic) for (const u of units) if (/\.mp4$/i.test(u.path) && (flavour === 'public' || isOfficialDenied(u.path))) addProblem('VIDEO-IN-PUBLIC', u.path, flavour === 'public' ? 'room videos ship in the official and owner installers only; they must be absent from a public (source) build' : 'only the default room video (01-cozy-study.mp4) may ship in the official installer');
 for (const u of units) if (flavour === 'public' ? isZumiOnly(u.path) : flavour === 'official' && isOfficialDenied(u.path)) addProblem('ZUMI-ONLY-LEAK', u.path, 'Zumi-only asset in the public bundle (scripts/lib/zumi-only.cjs); it ships in the owner builds only', u.size);
 
 const wide = [...Object.keys(manifest.map), ...Object.keys(manifest.unverified || {}), ...Object.keys(attested), ...Object.keys(manifest.pins || {})].filter((k) => /[*?]/.test(k));

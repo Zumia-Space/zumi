@@ -29,6 +29,7 @@ import {
   roomV2DefaultPath,
 } from './adapters.mjs';
 import { voicePrefsOf } from '../../src/main/talk-voice-core.mjs';
+import { isCozyBaseJson } from '../../src/main/room-default-v2.mjs';
 import { defaultSampleDetector } from './default-model-boot.mjs';
 import { withDefaultPair, pickDefault } from './default-pair.mjs';
 import { NIGHT_CITY_PACK, installedPackDir } from './room-packs.mjs';
@@ -68,6 +69,8 @@ export function createBootReads({ dataDir, settings, saveSettings, log = () => {
     scenesManifest: dirs.scenesManifest || roomsVideoManifestPath(),
     chairsManifest: dirs.chairsManifest || chairsManifestPath(),
     roomV2Json: dirs.roomV2Json || null, // null = roomV2DefaultPath(settings)
+    // the packaged resource root (where tauri/stage-bundle.mjs staged resources-pinned/ and flavour.json); tests point it at a stand-in
+    resourceRoot: dirs.resourceRoot || null,
   };
   const settingsStore = { get: settings, set: saveSettings };
 
@@ -105,12 +108,15 @@ export function createBootReads({ dataDir, settings, saveSettings, log = () => {
   // the same answer ensureDefaultRoomV2Copy copies by; a broken one falls through to the pack. Own cache: the copy's check
   // cache holds one path at a time and would thrash between the two.
   const roomV2BuiltinCache = createDefaultRoomV2Cache();
-  const roomV2Builtin = () => defaultRoomV2Usable(roomV2BuiltinCache, where.roomV2Json || roomV2DefaultPath(settings())).ok;
+  const builtinRoomJson = () => where.roomV2Json || roomV2DefaultPath(settings(), where.resourceRoot ? { resourceRoot: where.resourceRoot } : {});
+  const roomV2Builtin = () => defaultRoomV2Usable(roomV2BuiltinCache, builtinRoomJson()).ok;
+  // OSS-02 0.3.9 (GATE-REV2 C2): the Cozy study base is the official default, never Night City: an installed room.night-city pack wins
+  // over it (Remove brings the base back), and the Marketplace never reads Night City as Built-in because of it.
+  const nightCityPackJson = () => { const pack = installedPackDir(dataDir, NIGHT_CITY_PACK); return pack && fs.existsSync(path.join(pack, 'room.json')) ? path.join(pack, 'room.json') : null; };
   const roomV2Source = () => {
-    const pinned = where.roomV2Json || roomV2DefaultPath(settings());
-    if (roomV2Builtin()) return pinned;
-    const pack = installedPackDir(dataDir, NIGHT_CITY_PACK);
-    return pack && fs.existsSync(path.join(pack, 'room.json')) ? path.join(pack, 'room.json') : pinned;
+    const pinned = builtinRoomJson();
+    if (roomV2Builtin() && !isCozyBaseJson(pinned)) return pinned;
+    return nightCityPackJson() || pinned;
   };
   // The validated copy of the v2 default room that is actually served (and the only file saveView may write).
   function servedRoomV2Json() {
@@ -154,11 +160,21 @@ export function createBootReads({ dataDir, settings, saveSettings, log = () => {
   // A room pack whose room the build itself provides (the same "the build's copy wins" as above): the Marketplace reads it
   // Built-in, so an install updated in place is never offered a download of rooms it has, nor a Remove of files it does not own.
   const roomBuiltIn = (packId) => {
-    if (packId === NIGHT_CITY_PACK) return roomV2Builtin();
+    if (packId === NIGHT_CITY_PACK) return roomV2Builtin() && !isCozyBaseJson(builtinRoomJson());
     const m = /^room\.([a-z0-9-]+)$/.exec(String(packId));
     return Boolean(m) && sceneRooms.builtIn(m[1]);
   };
-  const chairs3d = createChairs({ manifestPath: where.chairsManifest, settings: settingsStore, log: (m) => log(`[chair3d] ${m}`) });
+  // GATE-REV2 C10: a room that owns its no-chair plate (talk `plateNoChair` in its validated copy: the Cozy base, whose plate was made
+  // with the chair removed) gives the 3D chair that plate; Night City's room.json names one it does not ship, so it keeps chairs.json's.
+  const roomNoChairPlate = () => {
+    const served = servedRoomV2Json();
+    if (!served) return null;
+    let rel = null;
+    try { rel = JSON.parse(fs.readFileSync(served, 'utf8')).views.talk.plateNoChair; } catch { return null; }
+    if (typeof rel !== 'string' || !/^[\w.-]+\.png$/i.test(rel) || !isRegularFile(path.join(path.dirname(served), rel))) return null;
+    return { file: path.join(path.dirname(served), rel), url: `app://zumi/rooms/default-v2/${rel}` };
+  };
+  const chairs3d = createChairs({ manifestPath: where.chairsManifest, settings: settingsStore, log: (m) => log(`[chair3d] ${m}`), roomPlate: roomNoChairPlate });
 
   // --- talk.status (main.js:933) ---
   // Electron: a stored chat key (chatBrain.hasKey()) wins, else cloud.status(). The preview has no key store until

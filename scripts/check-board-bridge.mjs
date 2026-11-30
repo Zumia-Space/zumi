@@ -160,6 +160,13 @@ try {
       check('GET /api/v1/supervisor is forwarded upstream as GET /api/v1/supervisor (the real board answer: check:board-supervisor §2)', sv.status === 200 && seen.some((x) => x.method === 'GET' && x.url === '/api/v1/supervisor'), { status: sv.status });
       // Opus gate must-fix 2: the page's "load older" (public/app.js loadHistory) reads GET /api/v1/history?task=&limit=&before=
       check('GET /api/v1/history is forwarded upstream with its query (task, limit, before)', seen.some((x) => x.method === 'GET' && x.url === '/api/v1/history?task=T-1&limit=500&before=2026-11-01T00%3A00%3A00.000Z%7Cfb-1'));
+      // W-42 skills in app (FABLE-SKILLS-IN-APP-PLAN section 5.4): the Skills tab's Agent view reads the inventory side document, GET only.
+      const sk = await request(bp, 'GET', '/api/v1/skills');
+      check('GET /api/v1/skills is forwarded upstream as GET /api/v1/skills (W-42 agent skill inventory)', sk.status === 200 && seen.some((x) => x.method === 'GET' && x.url === '/api/v1/skills'), { status: sk.status });
+      const nSk = seen.length;
+      const skPost = await request(bp, 'POST', '/api/v1/skills', { body: {} });
+      const skPut = await request(bp, 'PUT', '/api/v1/skills', { body: {} });
+      check('/api/v1/skills is a read: POST and PUT refused (405), nothing forwarded', skPost.status === 405 && skPut.status === 405 && seen.length === nSk, { post: skPost.status, put: skPut.status });
       const svPost = await request(bp, 'POST', '/api/v1/supervisor', { body: {} });
       check('/api/v1/supervisor is a read: POST refused (405), nothing forwarded', svPost.status === 405 && !seen.some((x) => x.method === 'POST' && x.url === '/api/v1/supervisor'), svPost.status);
       const nS = seen.length;
@@ -428,6 +435,60 @@ try {
   // 7. RELAY channel refusal: any other op (task.update) is refused in main
   const relayBad = await bridge.relay('task.update', { target_id: 'T-1', expected_revision: 1, data: { status: 'doing' } });
   check('RELAY channel: task.update refused in main (403 forbidden_op)', relayBad.status === 403 && JSON.parse(relayBad.text).error === 'forbidden_op');
+
+  // 7b. T-31-DESK P4 (CONTRACT-DESK 6, rule 5): the relay still allows EXACTLY three ops. Every op the vendored schema knows is sent once
+  // through the RELAY channel: only ask.answer, feedback.add and inbox.submit get past main; ping.send (the 4th the desk could want) and
+  // every other op are refused in main with 403 forbidden_op, before the board.
+  {
+    const allOps = fs.readdirSync(path.join(laneboard, 'schema', 'v1', 'ops')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
+    check('positive control: the vendored schema lists the relay ops and ping.send', ['ask.answer', 'feedback.add', 'inbox.submit', 'ping.send'].every((o) => allOps.includes(o)), allOps.length);
+    const passed = [];
+    for (const op of allOps) {
+      const r = await bridge.relay(op, { target_id: 'T-1', data: {} });
+      let err = null; try { err = JSON.parse(r.text).error; } catch { /* not json */ }
+      if (!(r.status === 403 && err === 'forbidden_op')) passed.push(op);
+    }
+    check('RELAY channel: exactly ask.answer, feedback.add and inbox.submit get past main (of every schema op)', passed.join() === 'ask.answer,feedback.add,inbox.submit', passed.join());
+    const ping = await bridge.relay('ping.send', { target_id: 'T-1', data: { text: 'wake' } });
+    check('RELAY channel: a 4th op, ping.send, is refused in main (403 forbidden_op)', ping.status === 403 && JSON.parse(ping.text).error === 'forbidden_op', ping.text.slice(0, 80));
+    const { relayOps } = await import('../src/main/board-bridge.mjs');
+    check('relayOps() names exactly the three relay ops', typeof relayOps === 'function' && relayOps().join() === 'ask.answer,feedback.add,inbox.submit', typeof relayOps === 'function' ? relayOps().join() : 'missing');
+  }
+
+  // 7c. W-42 skills in app (plan sections 5.4 and 6): the read allowlist gains exactly ONE route, GET /api/v1/skills, and the relay stays at its
+  //     three ops. "Làm lại với skill…" is the Agent view's one write: exactly one feedback.add, kind note, on that task, through the RELAY
+  //     channel of this real bridge to the vendored board, and nothing else (no other write, no other op, no second note on a double click).
+  {
+    const { readRoutes, relayOps } = await import('../src/main/board-bridge.mjs');
+    const READS = ['/api/v1/events', '/api/v1/history', '/api/v1/quota', '/api/v1/skills', '/api/v1/state', '/api/v1/supervisor', '/api/v1/tokens', '/api/v1/turns', '/api/v1/whoami', '/healthz'];
+    check('readRoutes() is exactly the nine routes before W-42 plus /api/v1/skills', typeof readRoutes === 'function' && readRoutes().join() === READS.join(), typeof readRoutes === 'function' ? readRoutes().join() : 'missing');
+    check('the relay still names exactly ask.answer, feedback.add, inbox.submit after W-42', relayOps().join() === 'ask.answer,feedback.add,inbox.submit', relayOps().join());
+    const { createAgentSkills } = await import('../src/main/agent-skills.mjs');
+    const live = { status: () => ({ configured: true, locked: false, mode: 'live' }), bridgePort: () => bridge.port(), bridgeHeaders: async () => bridge.callerHeaders() };
+    const reader = { getState: async () => ({ ok: true, state: board.view(ownerToken) }) };
+    const relayed = [];
+    const agent = createAgentSkills({
+      ownerBuild: true, boardReader: reader, liveBoard: live, fetchImpl: (u, i) => fetch(u, i),
+      relay: (body) => { relayed.push('feedback.add'); return bridge.relay('feedback.add', body); },
+    });
+    const r0 = await agent.read();
+    check('agent skills read through the real bridge: tasks come from the state (T-1 listed)', r0.ok === true && r0.tasks.some((t) => t.id === 'T-1'), r0.ok ? r0.tasks.map((t) => t.id) : r0);
+    const ev0 = board.events(ownerToken, 0, 1000).length;
+    const draft = 'redo-0001-abcd';
+    const [a, b] = await Promise.all([
+      agent.redo({ task_id: 'T-1', names: ['tdd', 'superpowers:brainstorming'], note: 'thử lại phần kiểm tra', draft_id: draft }),
+      agent.redo({ task_id: 'T-1', names: ['tdd', 'superpowers:brainstorming'], note: 'thử lại phần kiểm tra', draft_id: draft }),
+    ]);
+    const evs = board.events(ownerToken, 0, 1000).slice(ev0);
+    check('redo: the first click is ok, the double click is refused in_flight', a.ok === true && b.ok === false && b.reason === 'in_flight', { a, b });
+    check('redo: exactly one relay call and exactly one new board event', relayed.length === 1 && evs.length === 1, { relayed, events: evs.map((e) => e.op) });
+    const e = evs[0] || {};
+    const redoNotes = (board.view(ownerToken).messages || []).filter((m) => m && m.task_id === 'T-1' && String(m.body).startsWith('Làm lại với skill'));
+    const fb = redoNotes[0] || {};
+    check('redo: exactly one redo note on the task', redoNotes.length === 1, redoNotes.length);
+    check('redo: the event is feedback.add on T-1 with request_id zumi-relay-skills-redo-<draft>', e.op === 'feedback.add' && e.target_id === 'T-1' && e.request_id === `zumi-relay-skills-redo-${draft}`, { op: e.op, target: e.target_id, rid: e.request_id });
+    check('redo: the note is kind note and reads "Làm lại với skill: tdd, superpowers:brainstorming" then the note line', fb.kind === 'note' && fb.body === 'Làm lại với skill: tdd, superpowers:brainstorming\nthử lại phần kiểm tra', { kind: fb.kind, body: fb.body });
+  }
 
   // 8. request_id prefixes are visible in the upstream journal
   const ev = board.events(ownerToken, 0, 500);

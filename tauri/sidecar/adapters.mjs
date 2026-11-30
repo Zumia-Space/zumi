@@ -83,10 +83,19 @@ export function chairsManifestPath() { return path.join(repoRoot, 'assets', 'cha
  * settings.roomV2DefaultPath, then the pinned copy (resources-pinned/room-v2, the same bytes Electron's
  * extraResources ship). The dev-PC material-folder fallback is deliberately not used.
  */
-export function roomV2DefaultPath(settings = {}) {
+// OSS-02 0.3.9 (GATE-REV2 C2): the official installer's default room is the Cozy study base (resources-pinned/room-cozy). Only a STAGED
+// resource root decides so (a packaged app: the host passes --resources-dir, main.mjs sets process.resourcesPath; or a resource root a
+// caller names): one with a flavour.json is an owner or selftest build (tauri/flavour-stage.mjs writes none for public and official) and
+// keeps Night City; otherwise the Cozy base wins, so a resources-pinned/room-v2 an in-place update left behind is ignored. The source tree
+// itself (dev runs, the checks) stays the owner tree it is: Night City, as before.
+export function roomV2DefaultPath(settings = {}, { resourceRoot = null } = {}) {
   if (process.env.ZUMI_ROOM_V2_DEFAULT_PATH) return path.resolve(process.env.ZUMI_ROOM_V2_DEFAULT_PATH);
   if (settings.roomV2DefaultPath) return path.resolve(settings.roomV2DefaultPath);
-  return path.join(repoRoot, 'resources-pinned', 'room-v2', 'room.json');
+  const root = resourceRoot || repoRoot;
+  const staged = Boolean(resourceRoot || process.resourcesPath);
+  const cozy = path.join(root, 'resources-pinned', 'room-cozy', 'room.json');
+  if (staged && !fs.existsSync(path.join(root, 'flavour.json')) && fs.existsSync(cozy)) return cozy;
+  return path.join(root, 'resources-pinned', 'room-v2', 'room.json');
 }
 
 /** The pinned Laneboard core bundled in this repo. */

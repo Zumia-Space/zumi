@@ -75,7 +75,9 @@ await attempt('O2 shell', async () => {
   // C9
   const holo = read('src/renderer/room/holo-screen.js');
   ok(/export function workPanelOn\(stageMode, working, publicBuild = false\) \{\s*if \(publicBuild\) return false;/.test(holo), 'C9 public: the task panel never comes up');
-  ok((app.match(/workPanelOn\(stageMode, engine\.working, isPublicBuild\(info\)\)/g) || []).length === 2, 'C9 both call sites pass the build');
+  // every call site (two since C9; alpha.16 added the holo desk dock's `wanted`) passes the build: none may ask without it
+  const panelCalls = (app.match(/workPanelOn\(/g) || []).length;
+  ok(panelCalls >= 2 && (app.match(/workPanelOn\(stageMode, engine\.working, isPublicBuild\(info\)\)/g) || []).length === panelCalls, 'C9 every call site passes the build', `${panelCalls} calls`);
   ok(/holo\.setOn\(panelOn\);\s*floatShadow\.setOn\(true\);/.test(app), 'C9 float mode uses the same rule');
   // C10-C12
   ok(/if \(!isPublicBuild\(info\)\) \{[^]*?addPricing\(\{ \$, stage, zumiTab \}\)/.test(boot) || /if \(!isPublicBuild\(info\)\) addPricing/.test(boot), 'C12 no Pricing item in public');

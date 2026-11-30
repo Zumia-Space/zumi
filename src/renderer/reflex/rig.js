@@ -30,7 +30,15 @@ const REACH = {
   // think-hand-on-chin swing clips the torso core (check:motion-seated). Arm lengths at the bind scale; the IK scales the result
   // with the seat scale, so the hands land on the thighs in every view. Used only as the solveArms fallback
   // (Rig.seated), so any active reach request still fully overrides it -- see solveArms().
-  seatedRest: { kind: 'shoulder', pos: [-0.08, -0.74, 0.45], pole: [1, 0.15, -0.55], handDir: [-0.15, -0.12, 1] },
+  // T-31-DESK arm pose (owner 26-11, alpha.16): the forearms rest across her front at belly height, hands meeting in the
+  // middle as on a desk; elbows ~70 deg, out and down. The thigh rest above was authored when the talk crop cut at her
+  // upper chest. alpha.16's holo dock grew the stage from ~60% to ~85% of the window, so the same crop now ends at her
+  // elbows: the upper arms hung straight down against the torso with the bend just under the edge (the camera looks down,
+  // so a forearm towards the lap leaves the frame). Here the bend and the hands show at the frame's foot.
+  // check:seated-rest; check:motion-seated still guards the gesture swings out of it.
+  // Round 2 (Fable FABLE-ARM 26-11): 2-3 cm higher so the whole hands sit inside the crop, and not a mirror: her left hand
+  // (leftPos) lies a little lower, further in and in front of the right, over it, instead of two tented hands.
+  seatedRest: { kind: 'shoulder', pos: [-0.21, -0.14, 0.45], leftPos: [-0.23, -0.17, 0.49], pole: [0.8, -0.55, -0.2], handDir: [-0.85, 0, 0.5] },
   // 'beside' (not 'shoulder'): a shoulder-kind reach to a forward target leaves the forearm pointing forward, so
   // the open-flat hand is seen EDGE-ON and reads as a fist from the front (measured 2026-10-03: palm normal only
   // ~50% toward the viewer). The raised waves ('wave'/'beside-head') build the pose from the arm instead -- elbow
@@ -412,7 +420,9 @@ export class Rig {
   // world fingertip contact, used only by the 'point' kind; ignored by every other kind.
   resolve(side, target, offset, outPos, outPole, mirror = 1, point = null) {
     const arm = this.arms[side];
-    const preset = typeof target === 'string' ? REACH[target] : null;
+    // 'rest' is her current rest: seated, the seated rest. A gesture that reaches to 'rest' (typing peek-lean, a speech
+    // disagree) means "leave this hand at rest"; seated, the standing rest dropped her hands into the lap, out of the talk crop.
+    const preset = typeof target === 'string' ? REACH[target === 'rest' && this.seated ? 'seatedRest' : target] : null;
     const kind = preset ? preset.kind : target.dir ? 'dir' : target.frame;
     const cx = _v1, cy = _v2, cz = _v3;
     this.axesOf(this.chestNode, cx, cy, cz);

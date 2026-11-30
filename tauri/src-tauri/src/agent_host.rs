@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
-use zumi_agent_loop::runs::{Emit, Runs, TaskFn};
+use zumi_agent_loop::runs::{Emit, ResumeFn, Runs, TaskFn};
 
 use crate::agent_wiring::{self, AgentEnv, HostSidecar};
 use crate::{events, routines_host, Rpc};
@@ -97,7 +97,8 @@ pub fn ensure_started(app: &AppHandle, rpc: &Rpc, data_dir: &Path) {
     // The task asks its questions through the registry that runs it (a cycle that lives as long as the process).
     let registry: Arc<OnceLock<Runs>> = Arc::new(OnceLock::new());
     let ask = confirm_asker(registry.clone());
-    let task: TaskFn = Arc::new(move |id, sentence, cancel, sink| {
+    // One task: a chat sentence, or (L4) the next run of a chain the person answered.
+    let one_task = Arc::new(move |id: &str, sentence: &str, chain: Option<&zumi_agent_loop::ask_user::Chain>, cancel: zumi_agent_loop::cancel::Cancel, sink: &mut dyn FnMut(Value)| {
         // Stop must work from the first moment of a run: the prefetch gives up within a slice of the token being set.
         let model = model_from_status(&task_rpc.call_cancellable("talk.status", Vec::new(), STATUS_TIMEOUT, &|| cancel.is_set())?)?;
         let script = crate::sidecar_script(&task_app)?;
@@ -111,12 +112,19 @@ pub fn ensure_started(app: &AppHandle, rpc: &Rpc, data_dir: &Path) {
             ask: Some(ask.clone()),
         };
         let rpc_for_loop = task_rpc.clone();
-        agent_wiring::run_sentence_as(&env, id, sentence, move || Box::new(HostSidecar(rpc_for_loop.clone())), cancel, sink)
+        let make = move || Box::new(HostSidecar(rpc_for_loop.clone())) as Box<dyn zumi_agent_loop::transport::RpcCall + Send>;
+        match chain {
+            Some(c) => agent_wiring::run_resume_as(&env, id, c, make, cancel, sink),
+            None => agent_wiring::run_sentence_as(&env, id, sentence, make, cancel, sink),
+        }
     });
+    let fresh = one_task.clone();
+    let task: TaskFn = Arc::new(move |id, sentence, cancel, sink| fresh(id, sentence, None, cancel, sink));
+    let resume: ResumeFn = Arc::new(move |id, chain, cancel, sink| one_task(id, &chain.sentence, Some(chain), cancel, sink));
     // R6: a run holds the PC awake while it works (the same hold the routines use; the setting is read when the runs start).
     let keep_awake = zumi_agent_loop::keepawake::KeepAwake::process();
     keep_awake.set_enabled(crate::routines_host::read_keep_awake(data_dir));
-    let runs = Runs::new_with(data_dir, emit, task, keep_awake);
+    let runs = Runs::new_full(data_dir, emit, task, Some(resume), keep_awake);
     let _ = registry.set(runs.clone());
     if state.0.set(runs).is_ok() {
         eprintln!("agent: chat runs ready, data in {}", data_dir.join("agent").display());
@@ -131,6 +139,21 @@ pub const CONFIRM_WAIT: Duration = Duration::from_secs(120);
 /// until the first sidecar spawn: a question asked before then is a no.
 pub fn confirm_asker(runs: Arc<OnceLock<Runs>>) -> zumi_agent_loop::hands_tools::Asker {
     Arc::new(move |text, cancel| runs.get().is_some_and(|r| r.ask_confirm(text, CONFIRM_WAIT, cancel)))
+}
+
+/// L4: the sidecar's request when the person answers a run's card (run-asks.mjs `resolve`). Not a renderer method: the page answers the
+/// card through `cards.answer`, and only the card store's resolver reaches this.
+pub const HOST_RESUME: &str = "__sidecarHost.agent.resume";
+
+/// L4: `HOST_RESUME` [card id, { option } | { text }] -> `Runs::resume` (the chain's next run starts, or waits for the running task).
+pub fn resume(app: &AppHandle, args: &[Value]) -> Result<Value, String> {
+    let (Some(card), Some(answer)) = (args.first().and_then(Value::as_str), args.get(1)) else {
+        return Err("bad_request".to_string());
+    };
+    match app.try_state::<State>().and_then(|s| s.0.get().cloned()) {
+        Some(runs) => Ok(runs.resume(card, answer)),
+        None => Err("agent_not_ready".to_string()),
+    }
 }
 
 /// The renderer's `agent.*` call.

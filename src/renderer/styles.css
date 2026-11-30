@@ -153,7 +153,7 @@ footer.composer > * { order: 8; flex: 1 0 100%; margin: 8px 0 0; min-width: 0; }
 .agent-status { flex: none; font-size: 12.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .agent-confirm { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px; border: 1px solid var(--warn); border-radius: 10px; background: color-mix(in srgb, var(--warn) 10%, var(--card)); font-size: 13px; }
 .agent-confirm-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.agent-activity { position: absolute; right: 16px; top: 56px; width: min(360px, 44%); max-height: calc(100% - 72px); overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--card) 94%, transparent); font-size: 12.5px; z-index: 6; }
+.agent-activity { max-height: 220px; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--card) 94%, transparent); font-size: 12.5px; z-index: 6; }
 .agent-activity h3, .agent-activity h4 { margin: 0 0 6px; font-size: 13px; }
 .agent-activity h4 { margin-top: 12px; color: var(--muted-foreground); font-weight: 600; }
 .agent-activity ol, .agent-activity ul { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 2px; }
@@ -161,6 +161,64 @@ footer.composer > * { order: 8; flex: 1 0 100%; margin: 8px 0 0; min-width: 0; }
 .agent-activity li.refused { color: var(--warn); }
 .agent-activity li.muted { color: var(--muted-foreground); list-style: none; margin-left: -1.3em; }
 .agent-frame { display: block; width: 100%; max-height: 180px; object-fit: contain; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
+/* T-31 alpha.16 L2: the nightly memory tidy-up's line (tidy-line.js): a full-width row of the chat block, the accent kept to a hairline. */
+.tidy-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--focus) 45%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--focus) 7%, var(--card)); font-size: 12.5px; color: var(--foreground); }
+.tidy-line-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.tidy-line [hidden], .tidy-line[hidden] { display: none; }
+/* T-31 alpha.16 L3: the "needs you" cards (cards-strip.js), one card at a time in the chat block, the agent confirm card's frame: an ask keeps
+   the warn hairline, a suggestion the focus one. Option buttons wrap; the suggested one is the filled button with a small tag. */
+.card-strip { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--warn) 7%, var(--card)); font-size: 13px; color: var(--foreground); }
+.card-strip[data-kind="suggestion"] { border-color: color-mix(in srgb, var(--focus) 50%, var(--border)); background: color-mix(in srgb, var(--focus) 7%, var(--card)); }
+.card-head { display: flex; align-items: baseline; gap: 8px; }
+.card-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--warn); }
+.card-strip[data-kind="suggestion"] .card-label { color: var(--focus); }
+.card-count { margin-left: auto; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.card-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.card-context { margin: 0; color: var(--muted-foreground); font-size: 12.5px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.card-options, .card-acts, .card-snooze { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-options .primary.slim { padding: 4px 12px; font-size: 12.5px; }
+.card-options button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; text-align: left; }
+.card-opt-label { overflow-wrap: anywhere; }
+.card-rec { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--primary-foreground) 22%, transparent); }
+.card-acts { padding-top: 2px; }
+.card-strip .card-acts [data-act="all"] { margin-left: auto; } /* beats .ghost.slim margin-left: 0 */
+.card-note { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+.card-note:empty { display: none; }
+.card-all { max-height: 220px; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--card) 94%, transparent); font-size: 12.5px; }
+.card-all-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.card-all-head h3 { margin: 0; font-size: 13px; }
+.card-all-head .ghost.slim { margin-left: auto; }
+.card-all-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.card-all-item { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.card-all-state { flex: none; min-width: 6.5em; color: var(--muted-foreground); font-size: 12px; }
+.card-all-item.open .card-all-state { color: var(--warn); }
+.card-all-title { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.card-all-answer { flex: none; color: var(--muted-foreground); }
+.card-all-item.muted { color: var(--muted-foreground); }
+.card-reply-chip { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); border-radius: 999px; font-size: 12px; color: var(--foreground); }
+.card-reply-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-strip[hidden], .card-strip [hidden], .card-all[hidden], .card-reply-chip[hidden] { display: none; }
+/* T-31-DESK P4: a board card (a decision from the live board) keeps the ask look; its note row holds the unlock prompt. */
+.card-note-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-note-row:has(.card-note:empty):has([data-act="unlock"][hidden]) { display: none; }
+/* T-31-DESK P4: the front desk's bubbles (desk-bubbles.js), a row of the chat block like the card strip, the accent a hairline. */
+.desk-bubbles { display: grid; gap: 6px; font-size: 13px; color: var(--foreground); }
+.desk-list { display: grid; gap: 6px; overflow-y: auto; } /* desk-bubbles.js fit() caps its max-height so the stage keeps 45% of the window (Fable A15 MF-1) */
+.desk-bubble { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--focus) 40%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--focus) 6%, var(--card)); }
+.desk-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.desk-label { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--focus); }
+.desk-extra { flex: none; font-size: 11px; font-weight: 600; color: var(--focus); font-variant-numeric: tabular-nums; } /* "+N": replies behind this one */
+.desk-title { min-width: 0; color: var(--muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-say { margin: 0; overflow-wrap: anywhere; }
+.desk-text { margin: 0; max-height: 96px; overflow: auto; color: var(--muted-foreground); font-size: 12.5px; white-space: pre-line; overflow-wrap: anywhere; }
+.desk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.desk-acts .desk-close { margin-left: auto; min-width: 28px; }
+.desk-lost { margin: 0; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); border-radius: 10px; font-size: 12.5px; color: var(--foreground); }
+.desk-note { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+.desk-note:empty { display: none; }
+.desk-bubbles[hidden], .desk-bubbles [hidden] { display: none; }
+.tab-count { position: absolute; top: 3px; right: 9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--warn); color: var(--background); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--card); }
+.tab-count[hidden] { display: none; }
 /* R6c C: attach an image (chat-attach.js). Chips sit with the composer; the note line is empty until something is refused. */
 .chat-attach-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 4px; }
 .chat-attach-chips:empty, .chat-attach-note:empty { display: none; }
@@ -202,6 +260,36 @@ footer.composer > * { order: 8; flex: 1 0 100%; margin: 8px 0 0; min-width: 0; }
 .stage3d-host .talk { align-self: stretch; padding-bottom: 0; }
 /* the caption row above already shows a good reply; a failed reply (no caption) still shows here */
 .stage3d-host .talk-row:has(> #talk-reply:not(.failed)) { display: none; }
+/* T-31-A15 P3 (owner 22-11: "Bố cục Ui/ux phần chat ... ko đồng bộ với phần hologram ở trên"): with the 3D room on, the reply rows under the
+   guest and the chat box below them read as ONE console panel under the room, in the HUD's own language (hud.css: hairline in the accent,
+   corner brackets, uppercase tracked labels). One fill, one accent, one left gutter; a row with nothing to say takes no height. */
+#tab-zumi:has(.stage3d) { --chat-accent: var(--line, var(--focus)); --chat-fill: var(--card); --chat-gutter: 16px; }
+#tab-zumi:has(.stage3d) .stage3d { background: var(--chat-fill); }
+#tab-zumi:has(.stage3d) .stage3d-view { border-bottom: 1px solid color-mix(in srgb, var(--chat-accent) 55%, transparent); } /* the console's top edge, outside the guest's rect */
+#tab-zumi:has(.stage3d) .stage3d-caption { min-height: 0; padding: 8px var(--chat-gutter) 0; border-top: 0; background: none; font-size: 13px; line-height: 1.45;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* the last exchange: two lines at most */
+#tab-zumi:has(.stage3d) .stage3d-caption:empty { display: none; }
+#tab-zumi:has(.stage3d) .stage3d-host { padding: 0 var(--chat-gutter); align-items: stretch; background: none; }
+#tab-zumi:has(.stage3d) .stage3d-host:not(:has(> :not([hidden]))) { display: none; }
+#tab-zumi:has(.stage3d) .stage3d-host .say-line { align-self: flex-start; }
+/* Fable A15 S1: a talk box holding nothing but the 40 px avatar took a 45 px row under the room; it takes no height until it has a line */
+#tab-zumi:has(.stage3d) .stage3d-host .talk:not(:has(.talk-row:not([hidden]) > #talk-user, .talk-row:not([hidden]) > #talk-reply.failed, .talk-row:not([hidden]) > #talk-check, #talk-roles:not([hidden]), .talk-status:not(:empty), #talk-retry-voice:not([hidden]), .talk-gesture:not(:empty))) { display: none; }
+#tab-zumi:has(.stage3d) #stage-reason-slot > * { padding-left: var(--chat-gutter); padding-right: var(--chat-gutter); border-top: 0; background: var(--chat-fill); }
+#tab-zumi:has(.stage3d) .composer { position: relative; padding: 10px var(--chat-gutter) 14px; border-top: 0; background: var(--chat-fill); }
+#tab-zumi:has(.stage3d) .composer::after { content: ''; position: absolute; inset: auto 6px 6px 6px; height: 10px; pointer-events: none;
+  border: 1px solid var(--chat-accent); border-top: 0; opacity: .85;
+  -webkit-mask: linear-gradient(90deg, var(--chat-accent) 0 12px, transparent 12px calc(100% - 12px), var(--chat-accent) calc(100% - 12px)); } /* the HUD's bottom corner brackets */
+#tab-zumi:has(.stage3d) .composer .ghost.slim { padding: 3px 10px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--chat-accent);
+  background: none; border-color: color-mix(in srgb, var(--chat-accent) 45%, transparent); }
+#tab-zumi:has(.stage3d) .composer .ghost.slim:hover, #tab-zumi:has(.stage3d) .composer .ghost.slim.on { border-color: var(--chat-accent); background: color-mix(in srgb, var(--chat-accent) 12%, transparent); }
+#tab-zumi:has(.stage3d) .composer > #msg { background: none; border-color: color-mix(in srgb, var(--chat-accent) 45%, transparent); }
+#tab-zumi:has(.stage3d) .composer > #msg:focus { border-color: var(--chat-accent); }
+#tab-zumi:has(.stage3d) .composer > #voice-mic { height: 42px; font-size: 11px; }
+#tab-zumi:has(.stage3d) .composer > .chat-search, #tab-zumi:has(.stage3d) .composer > .agent-activity { background: none; border-color: color-mix(in srgb, var(--chat-accent) 35%, transparent); }
+/* A native guest draws above every host element, so a card or page opened over the Zumi stage takes the 3D room off screen while it is open:
+   display:none makes the shim hide the guest (it keeps its size and its state) and gives the stage back to the card (T-31-A15 P3: Brain,
+   Skills, Devices opened under the room, and Pricing left the room on screen). */
+#stage:is(.nx-brain-open, .nx-skills-open, .nx-devices-open) .stage3d, #tab-zumi.nx-pricing-open .stage3d { display: none; }
 .pack-caption { margin: 0; padding: 8px 16px; min-height: 2.6em; color: var(--foreground); }
 .pack-note { position: absolute; inset: auto 16px 16px 16px; margin: 0; color: var(--foreground); }
 .ghost { margin-left: auto; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
@@ -736,3 +824,51 @@ select:disabled { opacity: .55; }
 .voice-mic.on { background: var(--primary); color: var(--primary-foreground); }
 .voice-status { margin-left: 8px; font-size: 12px; opacity: 0.85; }
 .voice-status[hidden] { display: none; }
+
+/* ACC-01 T16 the nick-sets panel ("Bộ nick", owner build). The Studio page's layout and tones (SetCard/LogList), in the app's tokens:
+   badge tones open = success, busy = warn, offline = danger, waiting = focus, ready/locked = muted; logged-out nicks in danger. */
+#tab-acc { --s-head: 15px; --s-body: 13px; --s-meta: 12px; }
+.acc-toolbar .spacer { flex: 1; }
+.acc-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.acc-main { max-width: 820px; margin: 0 auto; padding: 18px 16px 28px; display: flex; flex-direction: column; gap: 20px; font-size: var(--s-body); }
+.acc-intro, .acc-line, .acc-id { margin: 0; font-size: var(--s-meta); color: var(--muted-foreground); }
+.acc-load { margin: 32px 0 0; text-align: center; color: var(--muted-foreground); }
+.acc-load.bad, .acc-message { color: color-mix(in srgb, var(--danger) 75%, var(--foreground)); }
+.acc-message { margin: 0; }
+.acc-machine { display: flex; flex-direction: column; gap: 10px; }
+.acc-h2 { margin: 0; font-size: var(--s-body); font-weight: 600; }
+.acc-banner { margin: 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 16%, transparent); color: color-mix(in srgb, var(--danger) 75%, var(--foreground)); font-size: var(--s-meta); }
+.acc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; } /* r2 note 4: a short card keeps its own height */
+.acc-card { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.acc-card-head { align-self: stretch; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.acc-names { min-width: 0; }
+.acc-name { margin: 0; font-size: var(--s-body); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.acc-badge { flex: none; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 11px; background: var(--muted); color: var(--muted-foreground); }
+.acc-badge.open { color: var(--success); border-color: color-mix(in srgb, var(--success) 50%, transparent); background: color-mix(in srgb, var(--success) 14%, transparent); }
+.acc-badge.busy { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.acc-badge.offline { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.acc-badge.waiting { color: var(--focus); border-color: color-mix(in srgb, var(--focus) 50%, transparent); background: color-mix(in srgb, var(--focus) 14%, transparent); }
+.acc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.acc-chip { padding: 1px 6px; border-radius: 4px; background: var(--muted); font-size: 11px; }
+.acc-facts { align-self: stretch; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: var(--s-meta); }
+.acc-facts dt { color: var(--muted-foreground); }
+.acc-facts dd { margin: 0; }
+.acc-accounts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: var(--s-meta); }
+.acc-plat { color: var(--muted-foreground); }
+.acc-login.bad { color: var(--danger); }
+.acc-same { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 4px; white-space: nowrap; font-size: 11px; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.acc-result { margin: 0; font-size: var(--s-meta); }
+.acc-result.ok { color: var(--success); }
+.acc-result.error { color: color-mix(in srgb, var(--danger) 75%, var(--foreground)); }
+.acc-open { padding: 8px 16px; border: 0; border-radius: 8px; font-weight: 600; }
+.acc-open.sending { background: var(--primary); color: var(--primary-foreground); opacity: .7; cursor: wait; }
+.acc-open.off, .acc-open:disabled:not(.sending) { background: var(--muted); color: var(--muted-foreground); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 55%, transparent); cursor: not-allowed; } /* r2 note 5 + r3: a faint edge against the card */
+.acc-load-hint { margin: 8px 0 0; text-align: center; font-size: var(--s-meta); color: var(--muted-foreground); }
+.acc-log { display: flex; flex-direction: column; gap: 8px; }
+.acc-log-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.acc-log-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; font-size: var(--s-meta); }
+.acc-log-row + .acc-log-row { border-top: 1px solid var(--border); }
+.acc-log-who, .acc-log-what { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.acc-log-what { margin-left: auto; gap: 4px 8px; }
+.acc-log-time, .acc-log-actor, .acc-log-status { color: var(--muted-foreground); }
+.acc-log-set { font-weight: 600; }

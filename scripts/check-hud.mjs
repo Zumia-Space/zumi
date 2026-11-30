@@ -108,8 +108,22 @@ function panelState({ stepCount = 3, times, goal, now, health = 'yellow', lane =
 
   const six = Array.from({ length: 6 }, (_, i) => ask(`ask-${i}`, 1, 'T-31'));
   const asked = buildHudFeed(panelState({ asks: six }));
-  ok(asked.waiting.length === MAX_WAITING && asked.waitingCount === 6 && asked.updates[0].askCount === 6,
-    'panel: askCount is the exact per-task ask count, past the 4-row waiting cap', { rows: asked.waiting.length, count: asked.waitingCount, askCount: asked.updates[0].askCount });
+  ok(asked.waiting.length === Math.min(6, MAX_WAITING) && asked.waitingCount === 6 && asked.updates[0].askCount === 6,
+    'panel: askCount is the exact per-task ask count, whatever the waiting rows hold', { rows: asked.waiting.length, count: asked.waitingCount, askCount: asked.updates[0].askCount });
+  // T-31-DESK P5 (CoS 24-11, zumi-ui-anh-2411.png): the board had 21 waiting asks and the Waiting-on-you panel listed only the 4 oldest, so the
+  // newest asks (the two Acme Tours ones) never showed. Every waiting ask is a row (the panel scrolls); the text is money-masked like every shown string.
+  const live21 = [...Array.from({ length: 19 }, (_, i) => ask(`ask-${i}`, 1, 'T-31', `Old ask ${i}`)),
+    { kind: 'ask', id: 'ask-32947', task_id: 'C-59', rev: 1, since: iso(30), text: '[TIỀN] Việc sửa video cho Acme Tours: báo giá 500.000 đồng mỗi video hay gộp?' },
+    { kind: 'ask', id: 'ask-32951', task_id: 'C-59', rev: 1, since: iso(31), text: '[MÁY] Cho phép phiên làm việc Acme Tours trên laptop tự bật?' }];
+  const big = buildHudFeed(panelState({ asks: live21 }));
+  const c59 = big.waiting.filter((w) => w.taskId === 'C-59');
+  ok(big.waiting.length === 21 && big.waitingCount === 21 && c59.length === 2, 'panel (P5): all 21 waiting asks are rows, the two newest client asks included', { rows: big.waiting.length, c59: c59.map((w) => w.id) });
+  // GATE-OPUS-P5 item 1: the cap still binds (a 'hud:feed' message stays bounded), and it keeps the NEWEST asks (nit N3), so a new ask always shows.
+  const over = Array.from({ length: MAX_WAITING + 1 }, (_, i) => ({ kind: 'ask', id: 'ask-o' + i, task_id: 'T-31', rev: 1, since: iso(i), text: 'Ask ' + i }));
+  const capped = buildHudFeed(panelState({ asks: over }));
+  ok(capped.waiting.length === MAX_WAITING && capped.waitingCount === MAX_WAITING + 1, 'panel (P5): MAX_WAITING + 1 asks give MAX_WAITING rows and the true count', { rows: capped.waiting.length, count: capped.waitingCount });
+  ok(capped.waiting.some((w) => w.id === 'ask-o' + MAX_WAITING) && !capped.waiting.some((w) => w.id === 'ask-o0'), 'panel (P5): past the cap the newest ask is kept and the oldest dropped', capped.waiting.map((w) => w.id).slice(0, 2));
+  ok(c59.length === 2 && /Acme Tours: báo giá/.test(c59[0].text) && /một khoản tiền/.test(c59[0].text) && !/500\.000/.test(c59[0].text), 'panel (P5): a client ask shows its own text, money masked', c59[0] && c59[0].text);
   const sixState = panelState({ asks: six });
   const other = buildHudFeed({ ...sixState, tasks: [...sixState.tasks, { id: 'F-04', title: 'Other', status: 'doing', rev: 1, last_activity_at: iso(9), current_step: null, steps: [] }] });
   ok(other.updates.find((u) => u.id === 'F-04').askCount === 0 && other.updates.find((u) => u.id === 'T-31').askCount === 6,
