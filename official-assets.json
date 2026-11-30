@@ -8,12 +8,16 @@
     "sha256": "70a721833ca0aa8da8a5dcded8abee8a43c284f55a93b4952a339cc4fe22c071"
   },
   "assets/models/zumi-default-0910.vrm": {
-    "bytes": 9363180,
-    "sha256": "c8b80938584339a78d880c85079696224dcdb9fad9c4ccaf1eae268715c034ff"
+    "bytes": 9141588,
+    "sha256": "d1183bcf27bac3a587de7e383bcd8f6f4e0068e0a7c56653fa3e731e1460c372"
   },
   "assets/models/zumi-default-look4.vrm": {
     "bytes": 9137164,
     "sha256": "c4ced5acfe1f10f4771edc5d92a0b888e4ddac2779b737b3957be7c7de240bcc"
+  },
+  "assets/models/zumi-default-look5.vrm": {
+    "bytes": 8632520,
+    "sha256": "3ed377d7f3861481ddcdeb74136d29f493687e76e9be9c04a2de84244b1895fd"
   },
   "assets/pricing/pricing-zumi.webp": {
     "bytes": 68050,
@@ -23,9 +27,25 @@
     "bytes": 975895,
     "sha256": "8dedd74552d2362ff8c8bd8b43f2513baa6ad5ad2e62659a4a453bfe24f82b1e"
   },
+  "assets/rooms-video/room-credits.txt": {
+    "bytes": 23,
+    "sha256": "901a36f8273acc2ac88100b60742daabfee6069771a96b5320547e18a25dbf4b"
+  },
   "resources-pinned/default-model/LICENSE-zumi-default.txt": {
-    "bytes": 2852,
-    "sha256": "449dc5d18ac9eb609196d93e257f93486168714e65c4cc5f1eb851fa8dcf2598"
+    "bytes": 2906,
+    "sha256": "802976b8c56ffd42f33a8ae744dc14cb68fe7611bcfb0ad318059ac52c0162fe"
+  },
+  "resources-pinned/room-cozy/cozy-talk-plate.png": {
+    "bytes": 1540820,
+    "sha256": "75889c6d20d130eb77d5f993b58432e915b4f98a03c2678e1bdb4c63e82f6d11"
+  },
+  "resources-pinned/room-cozy/occluders.glb": {
+    "bytes": 28228,
+    "sha256": "271630a668863e2812dc4310e6c473257cd13981376b965ab74840e4622188ea"
+  },
+  "resources-pinned/room-cozy/room.json": {
+    "bytes": 17465,
+    "sha256": "795206bc0b3fcb1992cf42d998d33044ba2842b6619cce15423bdc64462d13cc"
   },
   "resources-pinned/room-v2/B-room-plate.png": {
     "bytes": 3317931,
@@ -75,6 +95,34 @@
     "bytes": 1427,
     "sha256": "a27a352d29fb411b201afe9fe688a27f7a2f6810eca5b5ec43967011ac7e406f"
   },
+  "room/assets.lock.json": {
+    "bytes": 19411,
+    "sha256": "34ff97c46d7bcfa18bb28ced566fc24f7589c7a3fdc5e4272be99644cfcbaaf6"
+  },
+  "room/public/assets/textures/oak_veneer_01/oak_veneer_01_Diffuse.jpg": {
+    "bytes": 641756,
+    "sha256": "c14681f72f59f17bff568cae7a837641443b607b899f0c279cd64a5638f877a7"
+  },
+  "room/public/assets/textures/oak_veneer_01/oak_veneer_01_Rough.jpg": {
+    "bytes": 865194,
+    "sha256": "ca2af5649b628ef05f196793d68cdca874c12ceb6e9ae566976546d9dd5a2604"
+  },
+  "room/public/assets/textures/oak_veneer_01/oak_veneer_01_nor_gl.jpg": {
+    "bytes": 484844,
+    "sha256": "1297acf7b4476d5ccd83cc8b27be96aa6110f7a9c3a40be0bd767bf81b17db01"
+  },
+  "room/src/motion-director.js": {
+    "bytes": 11791,
+    "sha256": "5267e941c58327dff0bae395e65e5e27a13f27c6ec5c4d70b449c4a6ce6e2fd2"
+  },
+  "room/src/motion-player.js": {
+    "bytes": 43926,
+    "sha256": "77cc9bc77c5262044a3c2e45c70b3f1c843b8478b27acbb484ab4648a5fb7d08"
+  },
+  "room/src/seated.js": {
+    "bytes": 86009,
+    "sha256": "06b8af594864f18fbda98ccf4824af1552c29807a556bf83aef90e35afad9b95"
+  },
   "rooms-video/01-cozy-study.mp4": {
     "bytes": 3773697,
     "sha256": "a72863ba002224e834aee84685d083a16bdb18d7fdfcfb563d36c0f1a44d13c8"
@@ -102,5 +150,9 @@
   "rooms-video/07-space-station-window.mp4": {
     "bytes": 1498568,
     "sha256": "f7ca85c560c0dfd29d0ed108c8f998b204e746d16c317db55163ce13145c6624"
+  },
+  "src/renderer/stage/talk-desk.js": {
+    "bytes": 9263,
+    "sha256": "c9e06f2ef4257a7191f932c68dccab56354cde04705f171abfa0710a78077f9b"
   }
 }

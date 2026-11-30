@@ -22,7 +22,7 @@ function usageFile(dir, dateStr) { return path.join(usageDir(dir), `${dateStr}.j
 
 // The kinds of call a line can record: the chat reply (Do), the Plan / Check / Look up roles (T-31 zumi-roles), Jev.
 // Anything else is recorded as 'chat' (the only kind before the roles existed).
-const KINDS = ['chat', 'plan', 'check', 'lookup', 'jev'];
+const KINDS = ['chat', 'plan', 'check', 'lookup', 'jev', 'tidy']; // tidy: the nightly memory tidy-up (T-31 alpha.16, chat-brain.js backgroundCall)
 const kindOf = (k) => (KINDS.includes(k) ? k : 'chat');
 
 // rec: { model, kind: KINDS, in, out, total, ms, ok }. Silent on any failure (bad dir, disk full, ...) --

@@ -7,7 +7,8 @@ const TYPING_STOP_MS = 1200;
 const CLICK_MAX_MOVE_PX = 6;
 const CLICK_MAX_MS = 450;
 
-export function attachInput(engine, { stage, textbox, onSend }) {
+// quietSend(text): true when the line is a command for her body (alpha.19: a /move for the video room's seated director), which gets no 'send' reflex.
+export function attachInput(engine, { stage, textbox, onSend, quietSend = null }) {
   const st = { lastMoveAt: 0, lastX: null, lastY: null, down: null, pat: [], patActive: false, patLastAt: 0, typing: false, typeTimer: null, locked: false };
 
   const rect = () => stage.getBoundingClientRect();
@@ -78,7 +79,7 @@ export function attachInput(engine, { stage, textbox, onSend }) {
       if (st.typing) { st.typing = false; engine.exitState('typing'); }
       if (!text) return;
       textbox.value = '';
-      if (!woke) engine.trigger('send');
+      if (!woke && !(quietSend && quietSend(text))) engine.trigger('send');
       if (onSend) onSend(text);
       return;
     }

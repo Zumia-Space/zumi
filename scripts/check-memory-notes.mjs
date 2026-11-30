@@ -92,6 +92,27 @@ try {
     mem.close();
   }
   {
+    // alpha.16 L2 (L1 Found 1): forget-all left the tidy-up's files on disk: archive.ndjson holds every archived note's text, tidy-runs.json the
+    // text of every merged note. Every file under memory/ that can hold a note's text must be gone after it.
+    const CANARY = 'zumicanaryarchive';
+    const { dataDir, mem } = fresh();
+    const dir = path.join(dataDir, 'memory');
+    const { createTidy } = await import('../tauri/sidecar/memory-tidy.mjs');
+    const a = mem.add(`My ${CANARY} umbrella is red`), b = mem.add(`My ${CANARY} umbrella is red`);
+    const p1 = mem.add(`The ${CANARY} keys are in the blue drawer`), p2 = mem.add(`${CANARY} keys: blue drawer`);
+    const reply = JSON.stringify([{ op: 'merge', ids: [p1.item.id, p2.item.id], text: `The ${CANARY} keys are in the blue drawer` }]);
+    const tidy = createTidy({ store: mem, dataDir, callModel: async () => ({ ok: true, text: reply }) });
+    const rec = await tidy.runNow({ model: true });
+    const textFiles = () => fs.readdirSync(dir).filter((x) => fs.statSync(path.join(dir, x)).isFile() && fs.readFileSync(path.join(dir, x)).includes(Buffer.from(CANARY)));
+    ok(a.ok && b.ok && rec.counts && rec.counts.archived >= 2 && fs.existsSync(path.join(dir, 'archive.ndjson')) && fs.existsSync(path.join(dir, 'tidy-runs.json')), 'positive control: a tidy run wrote archive.ndjson and tidy-runs.json', JSON.stringify(rec.counts));
+    ok(['archive.ndjson', 'tidy-runs.json'].every((x) => textFiles().includes(x)), 'positive control: both files hold the canary text', textFiles().join());
+    mem.deleteAll();
+    ok(!fs.existsSync(path.join(dir, 'archive.ndjson')) && !fs.existsSync(path.join(dir, 'tidy-runs.json')), 'forget all: archive.ndjson and tidy-runs.json are gone', fs.readdirSync(dir).join());
+    ok(textFiles().length === 0, 'forget all: no file under memory/ still holds a note\'s text', textFiles().join());
+    ok(mem.archived().items.length === 0 && tidy.runs().length === 0, 'forget all: the archive list and the tidy runs read empty afterwards');
+    mem.close();
+  }
+  {
     // alpha.14 F3: "Forget" on ONE note left its text in memory.db-wal (and the FTS index) until some later checkpoint.
     const CANARY = 'zumicanaryumbrella';
     const { dataDir, mem } = fresh();
@@ -533,6 +554,35 @@ try {
       ok(g.els['mem-enabled'].checked === true && g.els['mem-note'].textContent !== '', 'a failed save puts the switch back and says so');
       g = mk();
       ok(mod.initMemorySettings({}, g.$) === null && g.els['memory-card'].hidden === true, 'a host without the memory API (Electron): the card stays hidden');
+      // alpha.16 L2: the nightly tidy-up switch next to the Memory switch, its last run and its pause reason
+      ok(/id="mem-tidy"[^>]*type="checkbox"|type="checkbox"[^>]*id="mem-tidy"/.test(card) && /data-i18n="settings\.mem\.tidyK"/.test(card) && /id="mem-tidy-note"/.test(card), 'index.html: the Advanced card has the "Tidy memory at night" switch and its line');
+      {
+        const { t: tt2 } = await import('../src/renderer/i18n.js');
+        const mk2 = () => { const els = {}; for (const id of ['memory-card', 'mem-enabled', 'mem-note', 'mem-tidy', 'mem-tidy-note', 'mem-tidy-row']) { els[id] = new E2(id === 'mem-enabled' || id === 'mem-tidy' ? 'input' : 'div'); } els['memory-card'].hidden = true; els['mem-tidy-row'].hidden = true; return { els, $: (id) => els[id] || null }; };
+        const sets = [];
+        const at = Date.UTC(2026, 10, 22, 20, 5);
+        const tidyApi = (st, over = {}) => ({ status: async () => ({ enabled: true, paused: false, pauseWhy: null, model: true, recent: [], notice: null, lastCheckedAt: null, ...st }), set: async (p) => { sets.push(JSON.stringify(p)); return { ok: true, enabled: p.enabled }; }, ...over });
+        const host = (st, over) => ({ memory: { status: async () => ({ enabled: true, count: 3, kinds: ['note'] }), setEnabled: async () => ({ ok: true }), tidy: tidyApi(st, over) } });
+        let g2 = mk2();
+        await mod.initMemorySettings(host({ lastCheckedAt: at }), g2.$); await nap2(10);
+        ok(g2.els['mem-tidy-row'].hidden === false && g2.els['mem-tidy'].checked === true, 'tidy switch: shown with the host API and reads the host (on by default)');
+        ok(g2.els['mem-tidy-note'].textContent.startsWith(tt2('settings.mem.tidyLast', { when: '' }).slice(0, 8)), 'tidy switch: the line says when the last tidy-up ran', g2.els['mem-tidy-note'].textContent);
+        g2.els['mem-tidy'].checked = false; await g2.els['mem-tidy'].fire('change'); await nap2(10);
+        ok(sets.join() === '{"enabled":false}', 'flipping the tidy switch calls tidy.set({ enabled: false }) and nothing else', sets.join());
+        g2 = mk2();
+        await mod.initMemorySettings(host({ paused: true, pauseWhy: 'http_401', failures: 3 }), g2.$); await nap2(10);
+        ok(g2.els['mem-tidy-note'].textContent.includes('http_401') && g2.els['mem-tidy-note'].textContent.includes(tt2('settings.mem.tidyPaused', { why: 'http_401' }).slice(0, 12)), 'tidy switch: a paused job says why and how to start it again', g2.els['mem-tidy-note'].textContent);
+        g2 = mk2();
+        await mod.initMemorySettings(host({ model: false }), g2.$); await nap2(10);
+        ok(g2.els['mem-tidy-note'].textContent.includes(tt2('settings.mem.tidyNoModel')), 'tidy switch: without an own AI provider the line says only exact duplicates are tidied', g2.els['mem-tidy-note'].textContent);
+        g2 = mk2();
+        await mod.initMemorySettings(host({}, { set: async () => { throw new Error('boom'); } }), g2.$); await nap2(10);
+        g2.els['mem-tidy'].checked = false; await g2.els['mem-tidy'].fire('change'); await nap2(10);
+        ok(g2.els['mem-tidy'].checked === true && g2.els['mem-tidy-note'].textContent.includes('boom'), 'tidy switch: a failed save puts it back and says so');
+        g2 = mk2();
+        await mod.initMemorySettings({ memory: { status: async () => ({ enabled: true, count: 0 }), setEnabled: async () => ({ ok: true }) } }, g2.$); await nap2(10);
+        ok(g2.els['mem-tidy-row'].hidden === true, 'tidy switch: a host without the tidy API keeps the row hidden');
+      }
     }
   }
 
@@ -577,9 +627,15 @@ try {
     const { mem } = fresh();
     // R6e: addTurn and correct are the Rust host's own calls (sidecar names __host.memoryAddTurn / __host.memoryCorrect), not page API
     const names = Object.keys(mem.handlers).filter((n) => n !== 'memory.addTurn' && n !== 'memory.correct').sort();
-    const invNames = inv.apis.filter((a) => /^memory\./.test(a.name)).map((a) => a.name).sort();
+    const invNames = inv.apis.filter((a) => /^memory\./.test(a.name) && !/^memory\.tidy\./.test(a.name)).map((a) => a.name).sort();
     ok(names.join() === invNames.join(), 'every page-visible memory.* handler is in the API inventory and the other way round (addTurn / correct are host-only)', `handlers=${names.join()} inventory=${invNames.join()}`);
-    ok(invNames.every((nm) => allow.includes(`"${nm}"`)), 'the generated allow-list carries exactly those names');
+    ok(['memory.archived', 'memory.unarchive'].every((nm) => names.includes(nm)), 'alpha.16 L2: the archived list and its Restore are page-visible store handlers');
+    // alpha.16 L2: memory.tidy.* is the tidy-up's own surface (memory-tidy.mjs rpc), the same both ways
+    const { createTidy } = await import('../tauri/sidecar/memory-tidy.mjs');
+    const tidyNames = Object.keys(createTidy({ store: mem, dataDir: path.join(tmpRoot, `tidyrpc${++n}`), callModel: async () => ({ ok: false }) }).rpc(() => ({}))).sort();
+    const invTidy = inv.apis.filter((a) => /^memory\.tidy\./.test(a.name)).map((a) => a.name).sort();
+    ok(tidyNames.length === 4 && tidyNames.join() === invTidy.join(), 'every memory.tidy.* handler is in the API inventory and the other way round', `handlers=${tidyNames.join()} inventory=${invTidy.join()}`);
+    ok([...invNames, ...invTidy].every((nm) => allow.includes(`"${nm}"`)), 'the generated allow-list carries exactly those names');
     mem.close();
   }
   {
@@ -768,7 +824,7 @@ try {
     ok(/id="mem-where"/.test(html.slice(html.indexOf('id="memory-card"'))), 'index.html has the line the card fills');
   }
 } finally {
-  fs.rmSync(tmpRoot, { recursive: true, force: true });
+  fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); // Windows: a scanner can hold a just-written file for a moment (EPERM once in 5 runs)
 }
 
 console.log(`\ncheck:memory-notes ${pass} passed, ${fail} failed`);

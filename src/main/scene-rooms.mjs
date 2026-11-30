@@ -76,6 +76,13 @@ export function createSceneRooms({ manifestPath, resolveVideoDir, packVideoDir =
   } catch (e) { manifestError = String((e && e.message) || e); }
   if (manifestError) log(`rooms manifest refused: ${manifestError}`);
   const chairPath = manifest ? path.join(path.dirname(manifestPath), manifest.chair.file) : null;
+  // The room-video credit (CoS ruling 1, 28-11): an official-only file beside rooms.json (room-credits.txt, fetched and pinned with the
+  // Cozy video). Present -> its text goes out with the list and the About card shows it; absent (public source and builds) -> nothing.
+  let credits = null;
+  try {
+    const t = fs.readFileSync(path.join(path.dirname(manifestPath), 'room-credits.txt'), 'utf8').trim();
+    if (t && t.length <= 200 && !/[<>]/.test(t)) credits = t;
+  } catch { /* no credit file: nothing to credit */ }
   const videoDir = manifest ? resolveVideoDir(manifest) : null;
 
   // sha256 of a 2-7 MB file costs a few ms; cached per (path, size, mtime) so repeat lists are free.
@@ -111,6 +118,7 @@ export function createSceneRooms({ manifestPath, resolveVideoDir, packVideoDir =
       geometry: manifest ? { plateSize: manifest.plateSize, videoSize: manifest.videoSize, identity: manifest.identity, pivot: manifest.pivot, chair: { url: 'app://zumi/scenes/chair', x: manifest.chair.x, y: manifest.chair.y } } : null,
       rooms: rooms.map((r) => ({ id: r.id, label: r.label, status: r.status, url: `app://zumi/scenes/${r.id}.mp4`, framing: r.framing })),
       error: manifestError,
+      ...(credits ? { credits } : {}),
     };
   }
 

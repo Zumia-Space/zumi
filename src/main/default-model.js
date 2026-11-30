@@ -6,24 +6,38 @@
 // $ZUMI_DEFAULT_MODEL_DIR, <app>/assets/models, <resources>/models. No machine-specific path lives in the code.
 const path = require('node:path');
 const DEFAULT_MODEL_FILE = 'zumi-default-0910.vrm';
-const DEFAULT_MODEL_SHA256 = 'c8b80938584339a78d880c85079696224dcdb9fad9c4ccaf1eae268715c034ff'; // of the file bytes, locked 19-11 (T-31-ROOM 9.11: the round-9 file with the jacket's skin weights smoothed, room/zumi2/reweight-jacket.mjs, then the layers hidden under the sleeves deleted, room/zumi2/hide-under-jacket.mjs)
-const DEFAULT_MODEL_BYTES = 9363180; // same file; the cheap pre-check before hashing (PIN-MANIFEST.json agrees, check:default-sample)
+// The original 0910 outfit anh chose on 09-10 (recipe look3-hs2-b; the mesh and textures byte-identical to that export), restored 26-11
+// at the owner's word: "hix khôi phục áo ban đầu như model gốc cho anh càng làm càng dị thế này". The file is the alpha.4-alpha.9 default
+// (VRM meta: 3K FOREST CO.,LTD, corporation). The later passes baked into it (16-11 outfit shading pass, 19-11 jacket re-weight and
+// rebuild, c8b80938) are dropped; clothing fixes now go to the model QC sandbox (T-31-MODELQC), never into this pin.
+const DEFAULT_MODEL_SHA256 = 'd1183bcf27bac3a587de7e383bcd8f6f4e0068e0a7c56653fa3e731e1460c372';
+const DEFAULT_MODEL_BYTES = 9141588; // same file; the cheap pre-check before hashing (PIN-MANIFEST.json agrees, check:default-sample)
 // T-31-ROOM round 8 (owner 16-11): Zumi has TWO default models, both offered out of the box: the new outfit first, this 0910 look
 // second. The Tauri stage puts the two pinned files into assets/models (scripts/lib/default-vrm.cjs) and the sidecar offers them
 // in the picker (tauri/sidecar/default-pair.mjs): picking one puts its file into the 'user' slot, as "Back to default model"
 // always did, and a fresh profile adopts the first. Electron keeps its one default, the 0910 look above. check:default-pair
 // holds the places together.
+// T-31-A15 P3: the outfit list is data. Each entry carries its own picker name: `labelKey` (src/renderer/i18n.js, every language) or a plain
+// `label` (owner words, CoS 16-11: "Zumi"). A new default outfit is ONE entry in front of this list, plus its pin in PIN-MANIFEST.json and its
+// name key; the first entry is the default a fresh profile adopts and the one tauri/sidecar/default-pair.mjs migrateToDefault moves to.
 const DEFAULT_MODELS = [
-  { id: 'zumi-look4', file: 'zumi-default-look4.vrm', sha256: 'c4ced5acfe1f10f4771edc5d92a0b888e4ddac2779b737b3957be7c7de240bcc', bytes: 9137164 },
-  { id: 'zumi-look3', file: DEFAULT_MODEL_FILE, sha256: DEFAULT_MODEL_SHA256, bytes: DEFAULT_MODEL_BYTES },
+  // OSS-02 0.3.9 (owner 30-11, CHAT 41930, via CoS f4fa47cef11c): look5, the one-piece outfit (3ed377d7; Fable FABLE-FINAL GO in alpha.15), is
+  // the FRESH-INSTALL default: "Thử bộ mới đi ... bộ mới này anh nhìn có vẻ sẽ ko bị lỗi tay khi cử động". Named in every language
+  // (model.zumiLook5: en "Zumi One-piece", vi "Zumi Liền thân", zh "Zumi 连体装"; CoS bb4665b03881). No movesProfiles: a profile keeps the outfit it has (look4 or the 0910 look stay
+  // selectable). shadingPass false: the file ships as Fable reviewed it, without the round-9 outfit shading pass (check-default-pair row 5).
+  { id: 'zumi-look5', file: 'zumi-default-look5.vrm', sha256: '3ed377d7f3861481ddcdeb74136d29f493687e76e9be9c04a2de84244b1895fd', bytes: 8632520, label: 'Zumi One-piece', labelKey: 'model.zumiLook5', shadingPass: false },
+  // look4 ("Zumi"): the default until 0.3.9 look5; selectable, kept bundled.
+  { id: 'zumi-look4', file: 'zumi-default-look4.vrm', sha256: 'c4ced5acfe1f10f4771edc5d92a0b888e4ddac2779b737b3957be7c7de240bcc', bytes: 9137164, label: 'Zumi' },
+  // shadingPass false (26-11 restore): the original 09-10 file, as anh chose it, without the 16-11 outfit shading pass.
+  { id: 'zumi-look3', file: DEFAULT_MODEL_FILE, sha256: DEFAULT_MODEL_SHA256, bytes: DEFAULT_MODEL_BYTES, label: 'Zumi classic', labelKey: 'model.zumiClassic', shadingPass: false },
 ];
 // Every byte-identity of the VRoid sample that may sit on a user's disk: the shipped file plus the earlier builds
 // (0.2.7 authors "Zumia", locked 09-10; 3K FOREST file before the pixiv meta credit, 24-10; the pixiv-credit file of 0.2.8-0.3.0-alpha.3), which an already-installed
 // copy can still have as its user model. All are the sample; keep every old sha so those copies are still recognised.
 const KNOWN_SAMPLES = [
   { sha256: DEFAULT_MODEL_SHA256, bytes: DEFAULT_MODEL_BYTES },
+  { sha256: 'c8b80938584339a78d880c85079696224dcdb9fad9c4ccaf1eae268715c034ff', bytes: 9363180 }, // the default of 0.3.5-alpha.9.11 to alpha.17 (19-11 jacket rebuild), before the 26-11 restore
   { sha256: 'f9574148bb070b3c8783e50557fa523786aa814110d8f42f572ebdaea1886f0a', bytes: 9363312 }, // the default of 0.3.5-alpha.9.9 and 9.10 (round 9), before the 9.11 jacket rebuild
-  { sha256: 'd1183bcf27bac3a587de7e383bcd8f6f4e0068e0a7c56653fa3e731e1460c372', bytes: 9141588 }, // the default of 0.3.0-alpha.4 to alpha.9, before the outfit shading pass
   { sha256: '310203381f11d5c045af5f3f37ae300d3c400916edf3484ba78c30c6a7eab0f1', bytes: 9141592 },
   { sha256: '7b28695a81cf53cd878ac25d19bd6c56e4310a50453968f4cdbd93234ec3d240', bytes: 9142044 },
   { sha256: 'd01f7273cd8480d28252bfac8f907d070bc10a8731e1b4def224c18387de4e8a', bytes: 9142032 },

@@ -42,12 +42,18 @@ function pinProblem(file, room) {
   return null;
 }
 
+/** The video rooms the official installer carries (OSS-02 0.3.9, owner 28-11): the Cozy study only; the rest are Marketplace packs. */
+export const OFFICIAL_DEFAULT_ROOMS = Object.freeze(['cozy-study']);
+/** The manifest narrowed to the rooms `only` names (null = every room). */
+const onlyRooms = (manifest, only) => (only ? { ...manifest, rooms: manifest.rooms.filter((r) => only.includes(r.id)) } : manifest);
+
 /**
  * Copy the manifest's videos into `<stageDir>/<packagedDir>`. The source folder is env ZUMI_ROOMS_SRC_DIR, else the
  * manifest's localDir. Throws (the build must fail) on a missing, resized or changed file. Returns `{ count, bytes, dest }`.
  */
-export function stageRoomVideos(stageDir, { env = process.env, manifestPath = ROOMS_MANIFEST } = {}) {
-  const manifest = readManifest(manifestPath);
+export function stageRoomVideos(stageDir, { env = process.env, manifestPath = ROOMS_MANIFEST, only = null } = {}) {
+  const manifest = onlyRooms(readManifest(manifestPath), only);
+  if (only && manifest.rooms.length !== only.length) throw new Error(`stageRoomVideos: ${only.join(', ')} not all in rooms.json`);
   const srcDir = env.ZUMI_ROOMS_SRC_DIR ? path.resolve(env.ZUMI_ROOMS_SRC_DIR) : (manifest.localDir || ownerValue('roomsVideoDir', null));
   if (typeof srcDir !== 'string' || !srcDir) throw new Error('no room video source: set ZUMI_ROOMS_SRC_DIR, rooms.json localDir or the owner values roomsVideoDir');
   for (const r of manifest.rooms) {
@@ -166,11 +172,14 @@ export function verifyStagedFlavour(dir, name, { manifestPath = ROOMS_MANIFEST }
   const want = flavourFileText(name);
   if (want === null) {
     if (fs.existsSync(file)) problems.push(`${FLAVOUR_FILE} present in a public bundle`);
-    // public and, since the slim installer (owner 11-11 mkt-q1), official: no room video; the 7 rooms are Marketplace packs.
-    if (fs.existsSync(videos)) problems.push(`${manifest.packagedDir} present in a ${name} bundle`);
+    // public: no room video. official (0.3.9, owner 28-11): exactly the pinned Cozy study video; the other rooms are Marketplace packs.
+    if (name === 'official') {
+      if (!fs.existsSync(videos)) problems.push(`${manifest.packagedDir} missing from an official bundle (the default room, cozy-study)`);
+      else problems.push(...verifyStagedRoomVideos(dir, onlyRooms(manifest, OFFICIAL_DEFAULT_ROOMS)));
+    } else if (fs.existsSync(videos)) problems.push(`${manifest.packagedDir} present in a ${name} bundle`);
     if (fs.existsSync(path.join(dir, 'packs-seed'))) problems.push(`packs-seed present in a ${name} bundle (the Room pack ships in owner builds only)`);
     const denied = name === 'official' ? isOfficialDenied : isZumiOnly;
-    for (const rel of walkRel(dir)) if (denied(rel)) problems.push(`Zumi-only asset in a ${name} bundle: ${rel}`);
+    for (const rel of walkRel(dir)) if (denied(rel) && !(name === 'official' && rel.startsWith(`${manifest.packagedDir}/`))) problems.push(`Zumi-only asset in a ${name} bundle: ${rel}`);
     return problems;
   }
   let have = null;

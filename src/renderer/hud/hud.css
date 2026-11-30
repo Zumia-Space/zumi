@@ -387,3 +387,225 @@
 /* T-31 alpha.12: the watcher card sits under the asks in the right group; same row look, capped like the other lists. */
 .hud-group .hud-watch { flex-shrink: 1; min-height: 0; overflow: hidden; }
 .hud-watch .hud-head .dot { background: var(--warn); }
+
+/* ---------- T-31-DESK holo cards: the front desk and the board decision, docked over the stage (desk-dock.js) ----------
+   Owner shot 24-11: in the chat block the two cards took the lower half of the window and covered Zumi. desk-dock.js moves them into
+   #desk-dock and gives them .hud-panel, so they wear the HUD's hologram look; this block places the dock and restyles their insides with
+   the HUD's own tokens. Place: the stage's bottom-right corner, the Skills tree's width rule (theme-a.css .nx-skills-tree: the right 25 %
+   of the stage clears the head's octagon and the arm), under the HUD's right group (which never reaches below 48 %, hud.css above).
+   The dock is a second .hud root (tokens, pointer-events:none on the empty area) but not a .hud-group: hud.js never measures or fades it. */
+/* Width: 25 % of the stage + 10 px, 250..346 px. Round 3 (Fable HOLD): the Skills tree's 25 % - 26 px left a real 140-char question four
+   lines tall and the last button row off the column at 1424x861; the extra 36 px still clears her rest pose there (model box right edge
+   1044 px, dock left edge 1064 px; check:desk-dock asserts the gap at both sizes, and the dock steps aside for a moving arm). */
+#stage { --desk-dock-w: clamp(250px, calc(25% + 10px), 346px); }
+.hud.desk-dock { inset: auto 14px 14px auto; top: calc(48% + 8px); width: var(--desk-dock-w); z-index: 2; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  --holo-bg: color-mix(in srgb, color-mix(in srgb, var(--holo-tint) 14%, var(--background)) 90%, transparent); } /* 90 %: the right group's legible lift, over a busy room */
+/* The arm yield is per card (desk-dock.js): only the card an arm passes fades; the dock and the other card stay visible. The
+   hud-in entrance animation is off here: the dock is hidden by the toolbar toggle, and re-showing it must not replay a fade from 0. */
+.desk-dock > .desk-holo { transition: opacity .2s linear; animation: none; }
+.desk-dock > .desk-holo.yield { opacity: 0; transition: none; pointer-events: none; } /* out at once, back in over .2 s */
+.hud.desk-dock::before { content: ""; flex: 1 1 auto; } /* sits the cards on the bottom edge; shrinks to 0 when they need the whole height (scrolls from the top) */
+.desk-dock:not(:has(> :not([hidden]))) { display: none; }
+.desk-dock > .desk-holo[hidden] { display: none; } /* the grid below must not show a closed card (See all, an empty desk) */
+/* Type scale (fix round 1, frontend-ui-engineering + taste review): three sizes only -- 11 px labels, meta and buttons, 12 px body,
+   13 px the one line that matters (the spoken line, the question); one spacing step, 6 px, between every row and button. */
+.desk-dock > .desk-holo { flex: none; pointer-events: auto; display: grid; gap: 6px; margin: 0; padding: 9px 11px 10px; font-size: 12px; line-height: 1.35; color: color-mix(in srgb, var(--foreground) 88%, var(--holo-tint)); }
+.desk-dock > .card-strip.desk-holo, .desk-dock > .card-strip.desk-holo[data-kind="suggestion"], .desk-dock > .card-all.desk-holo { border-color: var(--holo-line); max-height: none; }
+.desk-dock > .card-all.desk-holo { overflow: visible; }
+.desk-dock .desk-bubble { padding: 0; border: 0; border-radius: 0; background: none; } /* the bubble is the panel now: no box inside the box */
+/* the label row: the HUD header (uppercase, tracked, a blinking dot); the decision keeps the waiting-on-you amber */
+.desk-dock .desk-label, .desk-dock .card-label { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .08em; color: var(--holo); }
+.desk-dock .desk-label::before, .desk-dock .card-label::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: hud-blink 2.4s ease-in-out infinite; }
+.desk-dock .card-strip:not([data-kind="suggestion"]) .card-label { color: color-mix(in srgb, var(--question) 75%, var(--foreground)); }
+:root:not(.dark) .desk-dock .card-strip:not([data-kind="suggestion"]) .card-label { color: color-mix(in srgb, var(--question) 45%, var(--foreground)); } /* light: 75 % amber read 2.95:1 on the white panel */
+.desk-dock .desk-extra { color: var(--holo); font-family: var(--mono); }
+.desk-dock .card-count { color: color-mix(in srgb, var(--foreground) 62%, var(--holo-tint)); font-family: var(--mono); font-size: 11px; } /* --holo-dim read 2.9:1 (dark) and 1.9:1 (light) */
+.desk-dock .desk-title, .desk-dock .desk-note, .desk-dock .card-note, .desk-dock .card-all-state, .desk-dock .card-all-answer { color: color-mix(in srgb, var(--foreground) 62%, var(--holo-tint)); font-size: 11px; }
+.desk-dock .card-context, .desk-dock .desk-text { color: color-mix(in srgb, var(--foreground) 62%, var(--holo-tint)); font-size: 12px; }
+.desk-dock .card-context { -webkit-line-clamp: 1; line-clamp: 1; } /* the default line: one line in the column (styles.css allows two); the board has it whole */
+.desk-dock .desk-say, .desk-dock .card-title { color: var(--foreground); font-size: 13px; line-height: 1.4; }
+.desk-dock .desk-lost { border-color: color-mix(in srgb, var(--question) 60%, transparent); font-size: 11px; }
+.desk-dock .desk-acts, .desk-dock .card-options, .desk-dock .card-acts, .desk-dock .card-snooze { gap: 6px; }
+.desk-dock .card-all-head h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--holo); }
+/* the buttons: the inline-answer buttons of an ask card (.hud-answer above), so a dock card answers exactly like the HUD does */
+.desk-dock .desk-holo button { min-width: 0; margin: 0; padding: 2px 8px; font-size: 11px; line-height: 16px; letter-spacing: normal; text-transform: none; color: var(--holo); background: transparent; border: 1px solid var(--holo-line); border-radius: 6px; cursor: pointer; }
+.desk-dock .desk-holo button { transition: transform .08s ease-out, background-color .12s linear, border-color .12s linear; }
+.desk-dock .desk-holo button:hover { border-color: var(--holo); background: color-mix(in srgb, var(--holo-tint) 14%, transparent); }
+.desk-dock .desk-holo button:active:not([disabled]) { transform: translateY(1px); } /* a pressed key reads as pressed */
+.desk-dock .desk-holo button:focus-visible { outline: 2px solid color-mix(in srgb, var(--holo-tint) 35%, var(--foreground)); outline-offset: 2px; } /* the ring reads in both themes, never the 55 % line colour */
+.desk-dock .desk-holo button.primary { color: var(--foreground); border-color: var(--holo); background: color-mix(in srgb, var(--holo-tint) 26%, transparent); }
+.desk-dock .desk-holo button[disabled] { opacity: .5; cursor: default; }
+.desk-dock .card-rec { background: color-mix(in srgb, var(--holo-tint) 30%, transparent); }
+.desk-dock .desk-acts .desk-close { margin-left: auto; min-width: 26px; }
+.desk-dock .card-strip .card-acts [data-act="all"] { margin-left: auto; }
+/* Fable HOLD 24-11: with a real board question (140 chars + a default line) the decision card ran 27 px past the column at 1424x861. The
+   verdict buttons and the actions share one wrapping row (the two containers dissolve into the card's flex flow), one row less. The verdicts
+   look like every other secondary button: only a suggested option (.primary) is the main button (Fable should-fix 2, the one main button rule). */
+.desk-dock > .card-strip.desk-holo { display: flex; flex-wrap: wrap; align-items: center; }
+.desk-dock > .card-strip.desk-holo > :not(.card-options):not(.card-acts) { flex: 0 0 100%; min-width: 0; }
+.desk-dock > .card-strip.desk-holo > .card-options, .desk-dock > .card-strip.desk-holo > .card-acts { display: contents; }
+/* One card open at a time (Fable should-fix 1): the column holds both cards at rest, not both grown. While one card is open -- the reply's
+   full text; the decision's Later presets, its Answer-differently chip or See all -- the other folds to its header (the decision keeps one
+   title line), so no button is ever cut by the column's edge. See all folds both cards: the list has its own Close. An Ask-again chip (from
+   the reply or from the decision) folds the reply card: the chip carries its title, and the decision it may be about stays whole. */
+#tab-zumi:has(#desk-dock .desk-text:not([hidden])) #desk-dock > .card-strip > :is(.card-context, .card-options, .card-acts, .card-snooze, .card-note-row),
+#tab-zumi:has(#desk-dock > #card-all:not([hidden])) #desk-dock > .card-strip > :is(.card-context, .card-options, .card-acts, .card-snooze, .card-note-row) { display: none; }
+#tab-zumi:has(#desk-dock .desk-text:not([hidden])) #desk-dock > .card-strip .card-title,
+#tab-zumi:has(#desk-dock > #card-all:not([hidden])) #desk-dock > .card-strip .card-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
+#tab-zumi:not(:has(#desk-dock .desk-text:not([hidden]))):has(#desk-dock .card-snooze:not([hidden]), #card-reply-chip:not([hidden]), #desk-reply-chip:not([hidden]), #desk-dock > #card-all:not([hidden])) #desk-dock .desk-bubble > :is(.desk-say, .desk-text, .desk-acts) { display: none; }
+/* the "I understand..." box (real AI on) sat in the dock's corner (styles.css: right edge, under the HUD's right group). While the dock shows
+   it takes the left column's lower half instead, under Task updates (which ends at 46 %), the same width rule as .hud-left: both side columns
+   stay clear of her, and the dock's buttons never scroll out of view (stacked in one column, the box pushed the decision card off the
+   stage at 1424x861). Ids, so this beats the HUD rule in styles.css (#stage:has(> #hud...) .analysis). */
+#stage:has(> #desk-dock > :not([hidden])) #analysis, #stage:has(> #desk-dock > :not([hidden])) #an-off {
+  right: auto; left: 14px; top: calc(48% + 8px); width: clamp(210px, 25%, 330px); max-height: calc(52% - 24px); overflow-y: auto; }
+/* the stage's own lines keep clear of the dock while it shows: the subtitle stays between the two side columns, the talk rows end at the dock */
+#stage:has(> .desk-dock > :not([hidden])) .say-line { max-width: min(70%, calc(100% - 2 * (var(--desk-dock-w) + 28px))); }
+#stage:has(> .desk-dock > :not([hidden])) .talk { right: calc(var(--desk-dock-w) + 28px); }
+/* T-31-DESK drag + toggle (owner 24-11): a card moves by its header (desk-dock.js), pinned in client px at its own width; the room
+   toolbar's one toggle hides the dock (its cards stay in the DOM, so updates keep running) and dims while off. */
+.desk-dock > .desk-holo .desk-head, .desk-dock > .desk-holo .card-head { cursor: grab; touch-action: none; }
+.desk-dock > .desk-holo .desk-head:active, .desk-dock > .desk-holo .card-head:active { cursor: grabbing; }
+.desk-dock > .desk-holo.desk-pos { flex: none; z-index: 3; animation: none; } /* a pinned/restored card does not replay the panel's 4 px entrance slide */
+.hud.desk-dock[hidden] { display: none; } /* the toolbar toggle: the cards stay in the DOM, the dock just is not drawn */
+.toolbar #desk-holo-toggle[aria-pressed="false"] { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .desk-dock .desk-label::before, .desk-dock .card-label::before { animation: none; } .desk-dock .desk-holo button:active:not([disabled]) { transform: none; } }
+
+/* ================= T-31-DESK layout A (owner fb-36881; desk-layout.js) =================
+   On the room stage (#tab-zumi.layout-a: no 3D-room guest, no Brain / Skills card) the chat block leaves its strip under the room: it floats in
+   the room at the bottom left (#desk-chat), so the room runs to the window's bottom edge. desk-layout.js places every panel each time something
+   changes: the left rail (Task updates, then the Working screen's pill) and the right rail (Waiting on you, then the decision dock) stack from
+   the top, every width stops short of her body box (--rail-l-w / --rail-r-w / --chat-w), the chat fits the room left under the left rail. */
+#tab-zumi.layout-a .hud-left { width: var(--rail-l-w, clamp(210px, 24%, 330px)); }
+#tab-zumi.layout-a .hud-right { width: var(--rail-r-w, clamp(200px, 22%, 290px)); max-height: 30%; }
+#tab-zumi.layout-a .hud-right:has(> .hud-asks .hud-item.open) { max-height: 46%; }
+#tab-zumi.layout-a .hud.desk-dock { width: var(--rail-r-w, var(--desk-dock-w)); }
+#tab-zumi.layout-a .hud.desk-dock::before { display: none; } /* the cards sit at the top of the right rail, under Waiting on you */
+/* a folded panel: its group shows nothing (the consent prompt stays: a question to answer is never folded away) */
+#tab-zumi.layout-a .hud-left.desk-folded > :not(.hud-consent) { display: none; }
+#tab-zumi.layout-a .hud-left.desk-folded:not(:has(> .hud-consent:not([hidden]))) { display: none; }
+#tab-zumi.layout-a .hud-right.desk-folded, #tab-zumi.layout-a .hud.desk-dock.desk-folded { display: none; }
+/* the fold button on a panel's header: small, quiet, on the right */
+.panel-fold { margin: 0 0 0 auto; min-width: 22px; height: 20px; padding: 0 5px; font-size: 11px; line-height: 18px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--holo, var(--muted-foreground)); cursor: pointer; pointer-events: auto; }
+.panel-fold:hover, .panel-fold:focus-visible { border-color: var(--holo-line, var(--border)); color: var(--foreground); }
+.panel-fold:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 35%, var(--foreground)); outline-offset: 1px; }
+#tab-zumi:not(.layout-a) .panel-fold { display: none; } /* folding is a layout A control: the old layout has no pills to come back from */
+.desk-dock .card-head .panel-fold { order: 9; }
+#tab-zumi:has(#desk-dock > #card-all:not([hidden])) #card-strip .panel-fold { display: none; } /* See all folds the card to its title: one card open at a time */
+
+/* ---- the pills: a folded panel, where the panel was ---- */
+.desk-pills { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.desk-pills[hidden], .desk-pill[hidden] { display: none; }
+.desk-chat, .desk-pills, .desk-corner {
+  --holo-tint: var(--hud-tint, var(--focus));
+  --holo: color-mix(in srgb, var(--holo-tint) 72%, var(--foreground));
+  --holo-line: color-mix(in srgb, var(--holo-tint) 55%, transparent);
+  --holo-glow: color-mix(in srgb, var(--holo-tint) 30%, transparent);
+  --glass: color-mix(in srgb, color-mix(in srgb, var(--holo-tint) 14%, var(--background)) 72%, transparent);
+  --glass-light: color-mix(in srgb, color-mix(in srgb, var(--holo-tint) 10%, var(--background)) 55%, transparent);
+}
+.desk-pill { position: absolute; display: inline-flex; align-items: center; gap: 7px; max-width: var(--rail-l-w, 300px); height: 28px; padding: 0 10px; pointer-events: auto; cursor: pointer;
+  font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--holo); border: 1px solid var(--holo-line); border-radius: 999px; background: var(--glass);
+  box-shadow: 0 0 12px var(--holo-glow); backdrop-filter: blur(6px); }
+.desk-pill:hover { border-color: var(--holo); color: var(--foreground); }
+.desk-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--holo-tint) 35%, var(--foreground)); outline-offset: 2px; }
+.desk-pill-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--holo); box-shadow: 0 0 8px var(--holo); }
+.desk-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-pill-caret { flex: none; opacity: .8; }
+.desk-pill svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.desk-pill-chat { height: 36px; padding: 0 14px; font-size: 12px; letter-spacing: normal; text-transform: none; color: var(--foreground); }
+.desk-pill-chat .desk-pill-dot { display: none; }
+.desk-pill-decision .desk-pill-dot { background: color-mix(in srgb, var(--question) 75%, var(--foreground)); box-shadow: 0 0 8px var(--question); }
+
+/* ---- the chat: no outer box; the last message, the chips and the input pill float on the room, each on its own glass ---- */
+.desk-chat { position: absolute; z-index: 4; width: var(--chat-w, 32%); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.desk-chat[hidden], .desk-chat.desk-folded { display: none; }
+.desk-chat > * { pointer-events: auto; }
+.desk-chat > .talk { position: static; inset: auto; padding: 0; z-index: auto; pointer-events: none; }
+.desk-chat > .talk .talk-row { max-width: 100%; background: var(--glass); border-color: var(--holo-line); backdrop-filter: blur(6px); }
+.desk-chat > .talk .talk-status, .desk-chat > .talk .talk-gesture { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--glass-light); }
+.desk-chat > .talk .talk-status:empty { display: none; }
+.desk-chat > .talk .talk-roles { max-width: 100%; }
+.desk-chat > .talk > .talk-avatar { display: none; }
+#tab-zumi.layout-a .desk-chat > footer.composer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0; border: 0; background: none; }
+#tab-zumi.layout-a .desk-chat > footer.composer::before { display: none; }
+#tab-zumi.layout-a .desk-chat > footer.composer > * { margin: 0; }
+/* order, top to bottom: the history, the panels that open on demand, the last message, the chips, the input pill, the mic status */
+#tab-zumi.layout-a .desk-chat .chat-thread { order: 1; flex: 1 0 100%; }
+#tab-zumi.layout-a .desk-chat :is(.chat-search, .agent-confirm, .tidy-line, .card-all, .chat-attach-note, .card-reply-chip, .desk-reply-chip) { order: 2; flex: 1 0 100%; }
+#tab-zumi.layout-a .desk-chat :is(.desk-bubbles, .card-strip) { order: 3; flex: 1 0 100%; }
+#tab-zumi.layout-a .desk-chat :is(#agent-mode, #chat-search-btn, #chat-history-btn, #chat-fold, #agent-status, #agent-stop) { flex: none; }
+#tab-zumi.layout-a .desk-chat #agent-mode { order: 4; }
+#tab-zumi.layout-a .desk-chat #chat-search-btn { order: 5; }
+#tab-zumi.layout-a .desk-chat #chat-history-btn { order: 6; }
+#tab-zumi.layout-a .desk-chat :is(#agent-chips, #agent-status, #agent-stop) { order: 7; }
+#tab-zumi.layout-a .desk-chat #agent-chips { flex: 1 1 100%; }
+#tab-zumi.layout-a .desk-chat #agent-chips:empty { display: none; }
+#tab-zumi.layout-a .desk-chat #chat-fold { order: 8; margin-left: auto; }
+#tab-zumi.layout-a .desk-chat .chat-attach-chips { order: 9; flex: 1 0 100%; }
+#tab-zumi.layout-a .desk-chat .chat-pill { order: 10; flex: 1 0 100%; }
+#tab-zumi.layout-a .desk-chat #stt-status { order: 11; flex: 1 0 100%; }
+/* the chips: small glass buttons */
+#tab-zumi.layout-a .desk-chat :is(footer.composer > .ghost.slim, .agent-strip > .ghost.slim) {
+  height: 28px; padding: 0 10px; font-size: 12px; color: var(--foreground); border-color: var(--holo-line); border-radius: 8px; background: var(--glass); backdrop-filter: blur(6px); }
+#tab-zumi.layout-a .desk-chat :is(footer.composer > .ghost.slim, .agent-strip > .ghost.slim):hover { border-color: var(--holo); }
+#tab-zumi.layout-a .desk-chat :is(footer.composer > .ghost.slim, .agent-strip > .ghost.slim):focus-visible { outline: 2px solid color-mix(in srgb, var(--holo-tint) 35%, var(--foreground)); outline-offset: 2px; }
+#tab-zumi.layout-a .desk-chat .agent-strip { margin: 0; min-height: 0; }
+#tab-zumi.layout-a .desk-chat #chat-fold { min-width: 28px; padding: 0 8px; }
+/* the input pill: attach (32 px), the box, Dictate (32 px, a visible label), send (32 px) on one glass shape */
+.chat-pill { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border: 1px solid var(--holo-line); border-radius: 999px; background: var(--glass); box-shadow: 0 0 14px var(--holo-glow); backdrop-filter: blur(8px); }
+.chat-pill:focus-within { border-color: var(--holo); }
+#tab-zumi.layout-a .chat-pill > #msg { flex: 1 1 auto; min-width: 0; width: auto; height: 32px; margin: 0; padding: 0 8px; border: 0; border-radius: 0; background: transparent; color: var(--foreground); font-size: 13px; }
+#tab-zumi.layout-a .chat-pill > #msg::placeholder { color: color-mix(in srgb, var(--foreground) 72%, transparent); }
+#tab-zumi.layout-a .chat-pill > #msg:focus { border: 0; }
+#tab-zumi.layout-a .chat-pill > :is(#chat-attach-btn, #voice-mic, #chat-send) { flex: none; height: 32px; margin: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+#tab-zumi.layout-a .chat-pill > #chat-attach-btn { width: 32px; padding: 0; font-size: 0; color: var(--holo); border: 1px solid var(--holo-line); background: transparent; }
+#tab-zumi.layout-a .chat-pill > :is(#chat-attach-btn, #voice-mic)::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+#tab-zumi.layout-a .chat-pill > #chat-attach-btn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8'/%3E%3C/svg%3E"); }
+#tab-zumi.layout-a .chat-pill > #voice-mic { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21'/%3E%3C/svg%3E");
+  padding: 0 12px 0 10px; font-size: 12px; color: var(--foreground); border: 1px solid var(--holo-line); background: transparent; }
+#tab-zumi.layout-a .chat-pill > #voice-mic.on { color: var(--primary-foreground); background: var(--primary); border-color: var(--primary); animation: chat-mic-pulse 1.2s ease-in-out infinite; }
+#tab-zumi.layout-a .chat-pill > #chat-send { width: 32px; padding: 0; border: 0; color: var(--primary-foreground); background: color-mix(in srgb, var(--holo-tint) 45%, var(--background)); }
+#tab-zumi.layout-a .chat-pill:has(> #msg:not(:placeholder-shown)) > #chat-send { background: var(--primary); box-shadow: 0 0 10px var(--holo-glow); } /* typing: the send button lights */
+.chat-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#tab-zumi.layout-a .chat-pill > :is(#chat-attach-btn, #voice-mic, #chat-send):focus-visible { outline: 2px solid color-mix(in srgb, var(--holo-tint) 35%, var(--foreground)); outline-offset: 2px; }
+@keyframes chat-mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--holo-glow); } 50% { box-shadow: 0 0 0 5px var(--holo-glow); } }
+/* the last message: the front desk's newest reply, folded into the chat (More / Ask again / Open on the board) */
+#tab-zumi.layout-a .desk-chat .desk-bubbles { gap: 4px; }
+#tab-zumi.layout-a .desk-chat .desk-bubble { padding: 8px 11px; border: 1px solid var(--holo-line); border-radius: 12px 12px 12px 4px; background: var(--glass); backdrop-filter: blur(6px); }
+#tab-zumi.layout-a .desk-chat .desk-label { color: var(--holo); }
+#tab-zumi.layout-a .desk-chat :is(.desk-title, .desk-text, .desk-note) { color: color-mix(in srgb, var(--foreground) 78%, var(--holo-tint)); }
+#tab-zumi.layout-a .desk-chat .desk-say { color: var(--foreground); }
+#tab-zumi.layout-a .desk-chat .desk-acts .ghost.slim { height: 24px; padding: 0 8px; font-size: 11.5px; color: var(--foreground); border-color: var(--holo-line); border-radius: 6px; background: transparent; }
+#tab-zumi.layout-a .desk-chat :is(.chat-search, .agent-confirm, .tidy-line, .card-reply-chip, .chat-attach-chips:not(:empty), .chat-attach-note:not(:empty)) { background: var(--glass); border-color: var(--holo-line); backdrop-filter: blur(6px); }
+/* ---- the history, opened in place: a light glass thread with a top fade and a scroll cue ---- */
+.chat-thread { position: relative; display: flex; flex-direction: column; padding: 6px; border: 1px solid color-mix(in srgb, var(--holo-tint) 30%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--holo-tint) 10%, transparent); backdrop-filter: blur(8px); }
+.chat-thread[hidden] { display: none; }
+.chat-thread-list { list-style: none; margin: 0; padding: 4px 4px 2px; display: flex; flex-direction: column; gap: 6px; max-height: var(--chat-thread-max, 40vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--holo-line) transparent; }
+.chat-thread.scrolls .chat-thread-list { -webkit-mask-image: linear-gradient(180deg, transparent 0, currentColor 28px); mask-image: linear-gradient(180deg, transparent 0, currentColor 28px); }
+.chat-msg { display: grid; gap: 2px; max-width: 88%; padding: 6px 10px; border-radius: 12px; font-size: 12.5px; line-height: 1.4; color: var(--foreground); background: var(--glass-light); border: 1px solid color-mix(in srgb, var(--holo-tint) 22%, transparent); overflow-wrap: anywhere; }
+.chat-msg.you { align-self: flex-end; border-radius: 12px 12px 4px 12px; background: color-mix(in srgb, var(--holo-tint) 26%, transparent); }
+.chat-msg.zumi, .chat-msg.desk { align-self: flex-start; border-radius: 12px 12px 12px 4px; }
+.chat-msg.empty { align-self: center; color: var(--muted-foreground); }
+.chat-msg-who { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--holo); }
+.chat-msg-text { white-space: pre-wrap; }
+.chat-thread-cue { position: absolute; z-index: 1; top: 6px; left: 50%; transform: translateX(-50%); padding: 2px 10px; font-size: 11px; color: var(--foreground); border: 1px solid var(--holo-line); border-radius: 999px; background: var(--glass); cursor: pointer; white-space: nowrap; }
+.chat-thread-cue[hidden] { display: none; }
+
+/* ---- the bottom-right corner: Activity and the "Bảng" menu ---- */
+.desk-corner { position: absolute; right: max(12px, 1.2%); bottom: max(12px, 1.6%); z-index: 5; display: flex; align-items: center; gap: 6px; }
+.desk-corner[hidden] { display: none; }
+.desk-corner > .ghost.slim { height: 28px; padding: 0 12px; font-size: 12px; color: var(--foreground); border: 1px solid var(--holo-line); border-radius: 999px; background: var(--glass); backdrop-filter: blur(6px); }
+.desk-corner > .ghost.slim:hover { border-color: var(--holo); }
+.desk-corner > .ghost.slim:focus-visible { outline: 2px solid color-mix(in srgb, var(--holo-tint) 35%, var(--foreground)); outline-offset: 2px; }
+.desk-corner > .agent-activity { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(360px, 40vw); max-height: 50vh; }
+.desk-panels-menu { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 220px; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--holo-line); border-radius: 12px; background: color-mix(in srgb, color-mix(in srgb, var(--holo-tint) 14%, var(--background)) 94%, transparent); box-shadow: 0 6px 24px var(--holo-glow); }
+.desk-panels-menu[hidden] { display: none; }
+.desk-panels-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); font-size: 12.5px; text-align: left; cursor: pointer; }
+.desk-panels-item:hover, .desk-panels-item:focus-visible { background: color-mix(in srgb, var(--holo-tint) 18%, transparent); outline: none; }
+.desk-panels-item[disabled] { opacity: .5; cursor: default; }
+.desk-panels-check { flex: none; width: 16px; height: 16px; border: 1px solid var(--holo-line); border-radius: 4px; color: var(--holo); font-size: 12px; line-height: 14px; text-align: center; }
+.desk-panels-sep { height: 1px; margin: 4px 6px; background: var(--holo-line); }
+.desk-panels-reset { justify-content: center; color: var(--holo); }
+@media (prefers-reduced-motion: reduce) { #tab-zumi.layout-a .chat-pill > #voice-mic.on { animation: none; } }

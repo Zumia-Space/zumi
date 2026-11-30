@@ -8,9 +8,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 export const PAINTED = 'painted';
-// anh's pick pending (14-10): 'mesh-highback' (D) is a placeholder. After his pick this is the ONE line to change, to
-// 'armchair-01' (A) | 'mesh-highback' (D) | 'gaming-chair' (E) | 'mesh-office' (F) | PAINTED.
-export const DEFAULT_CHAIR = 'mesh-highback';
+// OSS-02 0.3.9 (CoS decision 2, plan Q6 "same chair and look as the approved a191 Cozy build"): the a191 owner-QC profile's
+// settings.json chair3d is 'gaming-chair' (E). Choices: 'armchair-01' (A) | 'mesh-highback' (D) | 'gaming-chair' (E) | 'mesh-office' (F) | PAINTED.
+export const DEFAULT_CHAIR = 'gaming-chair';
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -56,7 +56,9 @@ export function resolveSelectedChair(stored, availableIds) {
  * @param manifestPath assets/chair3d/chairs.json (inside app.asar when packaged)
  * @param settings { get, set } -- main.js's own settings.json store
  */
-export function createChairs({ manifestPath, settings, log = () => {} }) {
+// roomPlate: () => ({ file, url }) | null -- the no-chair plate the loaded room owns (GATE-REV2 C10: the Cozy base, already validated and
+// pinned with its room). When it answers, it is the chair's plate; otherwise the manifest's noChairPlate (Night City's) is.
+export function createChairs({ manifestPath, settings, log = () => {}, roomPlate = () => null }) {
   let manifest = null;
   let manifestError = null;
   try {
@@ -77,14 +79,15 @@ export function createChairs({ manifestPath, settings, log = () => {} }) {
     if (!verified.has(key)) verified.set(key, crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex') === sha);
     return verified.get(key) ? full : null;
   }
-  const plateOk = () => manifest && fileOk(manifest.noChairPlate.file, null, manifest.noChairPlate.sha256);
+  const ownPlate = () => { const p = roomPlate(); return p && p.file && p.url ? p : null; };
+  const plateOk = () => manifest && (ownPlate() ? ownPlate().file : fileOk(manifest.noChairPlate.file, null, manifest.noChairPlate.sha256));
   function available() { return manifest && plateOk() ? manifest.chairs.filter((c) => fileOk(c.file, c.bytes, c.sha256)) : []; }
 
   function list() {
     const chairs = available();
     return {
       selected: resolveSelectedChair(settings.get().chair3d, chairs.map((c) => c.id)),
-      noChairPlateUrl: 'app://zumi/chair3d/plate-nochair.png',
+      noChairPlateUrl: ownPlate() ? ownPlate().url : 'app://zumi/chair3d/plate-nochair.png',
       hideOccluders: manifest ? manifest.hideOccluders : [],
       chairs: chairs.map((c) => ({ id: c.id, label: c.label, url: `app://zumi/chair3d/${c.id}.glb`, seat: c.seat, reclineDeg: c.reclineDeg, look: c.look || {} })),
       error: manifestError,
@@ -100,7 +103,7 @@ export function createChairs({ manifestPath, settings, log = () => {} }) {
   /** app://zumi/chair3d/<id>.glb | plate-nochair.png -> absolute path, or null (exact names only). */
   function resolvePath(rel) {
     if (!manifest) return null;
-    if (rel === 'plate-nochair.png') return plateOk();
+    if (rel === 'plate-nochair.png') return ownPlate() ? null : plateOk(); // a room with its own plate never serves Night City's
     const m = /^([a-z0-9-]+)\.glb$/.exec(rel);
     const c = m && manifest.chairs.find((x) => x.id === m[1]);
     return c ? fileOk(c.file, c.bytes, c.sha256) : null;

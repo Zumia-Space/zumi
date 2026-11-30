@@ -145,7 +145,12 @@ function main() {
   if (flavourArg === 'official') {
     for (const rel of ['LICENSE', 'NOTICE']) ok(fs.existsSync(path.join(bundleDir, rel)), `the official bundle ships ${rel}`);
     // Slim installer (owner 11-11 mkt-q1, T-31-ROOM-slim): Night City is the room.night-city Marketplace pack.
-    for (const rel of ['resources-pinned/room-v2', 'rooms-video', 'assets/chair3d/talk-plate-nochair.png']) ok(!fs.existsSync(path.join(bundleDir, rel)), `the slim official bundle has no ${rel} (a Marketplace pack)`);
+    for (const rel of ['resources-pinned/room-v2', 'assets/chair3d/talk-plate-nochair.png']) ok(!fs.existsSync(path.join(bundleDir, rel)), `the slim official bundle has no ${rel} (a Marketplace pack)`);
+    // OSS-02 0.3.9 (owner 28-11: "cho mặc định phòng Cozy thôi các phòng kia cài mới có"): the official bundle carries ONE room, the Cozy
+    // study: exactly its video (pinned, verifyStagedFlavour above), the Cozy base room it is drawn into and the room-video credit.
+    let videos = null; try { videos = fs.readdirSync(path.join(bundleDir, 'rooms-video')).sort(); } catch { /* reported below */ }
+    ok(Array.isArray(videos) && videos.join() === '01-cozy-study.mp4', 'the official bundle carries exactly one room video, the Cozy study (the other rooms are Marketplace packs)', JSON.stringify(videos));
+    for (const rel of ['resources-pinned/room-cozy/room.json', 'resources-pinned/room-cozy/occluders.glb', 'resources-pinned/room-cozy/cozy-talk-plate.png', 'assets/rooms-video/room-credits.txt']) ok(fs.existsSync(path.join(bundleDir, rel)), `the official bundle ships ${rel} (the Cozy study default room)`);
   }
 
   // ---- 3d. the credit files ship (CC BY / Apache-2.0 attribution must reach the user; the Electron 0.2.11 sweep found both missing) ----

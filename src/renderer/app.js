@@ -12,6 +12,7 @@ import { runDemo } from './demo.js';
 import { initSettings } from './settings.js';
 import { initMarket } from './market.js';
 import { initContent } from './content.js';
+import { initAcc } from './acc.js';
 import { initPackTabs } from './pack-tabs.js';
 import { createRoom3d, createRoomChoice, ROOM3D_VALUE, ROOM3D2_VALUE } from './room3d.js';
 import { initPhoneCard } from './phone-card.js';
@@ -20,6 +21,12 @@ import { initSettingsTabs } from './settings-tabs.js';
 import { initRhythmCard } from './rhythm-card.js';
 import { initRemindersCard } from './reminders-card.js';
 import { initAgentChat } from './agent-chat.js';
+import { initTidyLine } from './tidy-line.js';
+import { initCardsStrip } from './cards-strip.js';
+import { initDeskBubbles } from './desk-bubbles.js';
+import { initDeskDock } from './desk-dock.js';
+import { initDeskLayout } from './desk-layout.js';
+import { initChatThread } from './chat-thread.js';
 import { initChatSearch } from './chat-search.js';
 import { initChatAttach } from './chat-attach.js';
 import { avatarFor, avatarUrl } from './avatars.js';
@@ -35,6 +42,7 @@ import { initUsage } from './usage.js';
 import { initRoleModels } from './role-models.js';
 import { initBrainKey } from './brain-key-card.js';
 import { initHud } from './hud/hud.js';
+import { armScreenPoints } from './hud/clearance.js';
 import { createWorkSignal } from './hud/work-signal.js';
 import { initUpdateUi } from './update-ui.js';
 import { initProfileImport } from './profile-import.js';
@@ -57,12 +65,14 @@ import { readHoloPrefs, saveHoloPrefs, resolveHolo } from './room/float-holo-pre
 import { FloatShadow, SHADOW_RUNTIME } from './room/float-shadow.js';
 import { CameraRegister } from './room/camera-register.js';
 import { SeatFit, VIEW_FIT } from './room/seat-fit.js';
+import { createVideoSeated } from './room/video-seated.js';
 import { createLookTuning } from './room/look-tuning.js';
 import { JEV_LABELS } from './talk/jevlabels.js';
 import { JevSelector } from './talk/jevSelector.js';
 import { t, apply, setLocale, getLocale, onLocaleChange, setPublicBuild, osUiLang } from './i18n.js';
 import { readTheme, applyTheme, onThemeChange, withBoardTheme } from './theme.js';
-import { DEFAULT_MODEL_FILE, isDefaultModelActive, modelLabel, restoreDefaultModel } from './default-model.js';
+import { DEFAULT_MODEL_FILE, isDefaultModelActive, modelLabel, pickerLabelKey, restoreDefaultModel } from './default-model.js';
+import { createAvatarAnnouncer } from './avatar-rev.js';
 
 const $ = (id) => document.getElementById(id);
 const zumi = window.zumi;
@@ -139,6 +149,12 @@ async function main() {
 
   const avatarCore = createAvatarCore(); // VRM load + idle life + gaze (T-31-ROOM-live-b P1); the engine below is built on it
   const engine = new ReflexEngine({ catalog, clips, core: avatarCore });
+  // T-31-DESK alpha.19: in a video room she types and moves like the 3D room (room/video-seated.js; syncVideoSeated below decides when).
+  // `talk` and `replyBusy` are read per frame only, after they exist.
+  const videoSeated = createVideoSeated({
+    engine, camera, scene,
+    stateOf: () => (engine.speechMouth || (talk.speech && talk.speech.speaking()) ? 'speaking' : engine.working || replyBusy() ? 'thinking' : 'idle'),
+  });
   // CameraDirector (T-31 camera modes): idle for v1 rooms / no room (director.room stays null, update()/drawPlate()
   // are then no-ops) -- only a v2 room ever calls director.setRoom(...). Lives outside the player/rig; see the
   // module header for the latency-gate reasoning.
@@ -157,7 +173,8 @@ async function main() {
     // takes to warm -- the same one-time cost enterSeated's own header already documents for the very first
     // seat, now paid again only on the (rarer) cut between two views whose poses actually differ.
     // T-31 chair fix: seatFit.adjustSeat() re-seats her ON the painted cushion (height + seat depth per view) -- see seat-fit.js
-    placeSeat: (seat) => { if (current) { if (stageMode === 'float') { placeFloat(engine, seat, floatRuntime); return; } placeSeated(engine, seatFit.adjustSeat(seat, director.room && Object.keys(director.room.views).find((n) => director.room.views[n].seat === seat), seatDropM), seatDropM, hipOffsetXZ); enterSeated(engine, seat.pose).catch((e) => console.error('seat.js: pose switch failed', e)); } },
+    // alpha.19: in a video room the seated controller seats her (syncVideoSeated re-fits it to a changed seat); it leaves for float/no video.
+    placeSeat: (seat) => { if (current) { if (videoSeated.active && syncVideoSeated()) return; if (stageMode === 'float') { placeFloat(engine, seat, floatRuntime); return; } placeSeated(engine, seatFit.adjustSeat(seat, director.room && Object.keys(director.room.views).find((n) => director.room.views[n].seat === seat), seatDropM), seatDropM, hipOffsetXZ); enterSeated(engine, seat.pose).catch((e) => console.error('seat.js: pose switch failed', e)); } },
   });
   // T-31 chair fix: per-frame post-pass -- legs to the painted chair, fingertips to the painted keys (seat-fit.js)
   const seatFit = new SeatFit({ engine });
@@ -292,6 +309,9 @@ async function main() {
   zumi.onWindowVisible((v) => { windowVisible = Boolean(v); syncSceneVisibility(); });
   document.addEventListener('visibilitychange', syncSceneVisibility);
   try { sceneList = await zumi.scenes.list(); } catch (e) { console.error('video rooms: list failed', e); }
+  // Settings > App > About: the room-video credit, only when the build carries the credit file (scene-rooms.mjs `credits`).
+  $('about-credits').textContent = typeof sceneList.credits === 'string' ? sceneList.credits : '';
+  $('about-credits-row').hidden = !(typeof sceneList.credits === 'string' && sceneList.credits);
   if (sceneList.error) console.warn('video rooms:', sceneList.error);
 
   // ---------- 3D chair (T-31 chair3d): settings.json chair3d = 'painted' | a chairs.json id (default: chair3d.mjs DEFAULT_CHAIR) ----------
@@ -405,7 +425,8 @@ async function main() {
   const stageModeSelect = $('stage-mode');
   stageModeSelect.addEventListener('change', () => setStageMode(stageModeSelect.value));
   stageModeSelect.value = stageMode;
-  if (!info.packaged) window.__zumiScene = { THREE, sceneVideo, director, chair3d, seatFit, scene, camera, renderer,     getModel: () => current, applyChair: async (id) => { chairList = await zumi.chairs.select(id); paintChairPicker(); await applyChair(); return chairList; },
+  if (!info.packaged) window.__zumiScene = { THREE, sceneVideo, director, chair3d, seatFit, scene, camera, renderer,     getModel: () => current,
+    seated: () => videoSeated.state(), /* alpha.19: the video room's seated controller (check:video-seated-*) */ applyChair: async (id) => { chairList = await zumi.chairs.select(id); paintChairPicker(); await applyChair(); return chairList; },
     // float pilot (scripts/electron-float-holo.cjs): toggle the mode from the harness, and read it back; setFraming
     // switches the talk crop to the close preset for the harness's --framing close stills/clip.
     float: { set: (on) => setStageMode(on ? 'float' : 'seated'), get: () => stageMode, params: floatRuntime, setFraming: (f) => { floatFraming = f === 'close' ? 'close' : 'wide'; }, setParams: (o) => { applyFloatOverrides(o); return true; } },
@@ -438,7 +459,9 @@ async function main() {
   let brainCard = null; // assigned below; the talk switch refreshes it after a live provider change
   const ageConfirm = tauriHost && zumi.ai ? createAgeConfirm({ zumi, openPicker: openProviderPicker, onSwitched: () => { if (brainCard) brainCard.refresh(); } }) : null;
   const ui = talkUi($, { openSource: (url) => zumi.talk.openSource(url), ageConfirm });
-  const talk = await createTalk({ zumi, engine, catalog, loader: avatarCore.loader, camera, prepareVrm, ui, canned: Boolean(info.demo && info.demoFixture) });
+  // alpha.19: /move and [move: ...] reach the video room's seated director first (never while the 3D guest is shown), else the 3D room
+  const talk = await createTalk({ zumi, engine, catalog, loader: avatarCore.loader, camera, prepareVrm, ui, canned: Boolean(info.demo && info.demoFixture),
+    localMotion: (payload) => !room3d.active && videoSeated.motion(payload) });
   // Auto-update offer: never while Zumi speaks or a reply is still on its way (the turn is not done yet).
   const replyBusy = () => Boolean(talk.speech && talk.speech.speaking()) || Boolean(talk.director && talk.director.turn && !talk.director.turn.done);
   // Working signal (T-31 C1 step 7): derived in the renderer from the HUD feed it already receives -- never a new
@@ -557,6 +580,10 @@ async function main() {
       picker.appendChild(opt);
     }
     picker.disabled = !models.length;
+    const labelKey = pickerLabelKey(models), labelEl = picker.parentElement && picker.parentElement.querySelector('span[data-i18n]');
+    if (labelEl) { labelEl.dataset.i18n = labelKey; labelEl.textContent = t(labelKey); } // data-i18n too, so a language switch re-reads the right key
+    const ariaKey = labelKey === 'zumi.outfitLabel' ? 'zumi.outfitPickerAria' : 'zumi.modelPickerAria';
+    picker.dataset.i18nAria = ariaKey; picker.setAttribute('aria-label', t(ariaKey));
     picker.value = currentId || '';
     const sel = models.find((x) => x.id === currentId);
     picker.title = sel && sel.file ? sel.file : '';
@@ -592,6 +619,7 @@ async function main() {
   // and Zumi's head/torso (PLAN §3 "Never a crash"). v1 ONLY -- a v2 room uses placeAndFrameV2 instead (below).
   function placeAndFrame() {
     if (!current || currentRoomV2) return;
+    if (videoSeated.active) videoSeated.leave(); // alpha.19: no video room without a v2 room
     const standAnchor = currentRoom && currentRoom.anchors.zumi_stand;
     placeZumi(current.scene, standAnchor);
     engine.bind(current, camera);
@@ -617,6 +645,7 @@ async function main() {
   async function placeAndFrameV2() {
     if (!current || !currentRoomV2) return;
     const model = current, room = currentRoomV2; // captured: a newer switch may land while the drop measurement below awaits
+    if (videoSeated.active) videoSeated.leave(); // alpha.19: the bind below measures her on the stage; the next frame seats her again
     clearSeatedPose(engine); // undo a previous room/model's seated base before this one decides whether to seat her
     placeZumi(model.scene, null); // neutral placement before bind (v1's own "no anchor" default) -- CameraDirector's placeSeat callback repositions her for real once a view is live, below
     engine.bind(model, camera);
@@ -639,6 +668,7 @@ async function main() {
     if (current !== model || currentRoomV2 !== room) return;
     lookTuning.load(); // re-reads defaults now that director.room is set, so a room's own views.<v>.grade (if any) becomes the baseline under any saved user override -- a no-op merge when this room has no grade authored
     if (stageMode === 'float') applyStageMode(); // float pilot: re-apply the stored mode on every bind (fire-and-forget, like enterSeated above)
+    else applyWorkPanel(); // the working signal can land before the room does (applyWorkPanel then returned with no talk view): bring the seated panel up now
   }
 
   async function placeAndFrameAny() { if (currentRoomV2) await placeAndFrameV2(); else placeAndFrame(); if (current) settleSeat(); }
@@ -685,20 +715,31 @@ async function main() {
 
   // A room pack was installed or removed in the Marketplace (T-31-ROOM-slim): re-read the rooms and the video rooms, and load the
   // default room when the stage has none yet. A room already on the stage stays; its video picker gains or loses the room.
-  async function roomsChangedByPack() {
+  // OSS-02 0.3.9 (gate C11): the room.night-city pack replaces or gives back the painted room under the SAME id (default-v2, the Cozy base
+  // otherwise), so its install or remove always reloads the room. Removing the video room in use falls back to the rooms.json default in
+  // the sidecar's list, which the repaint below puts on the picker.
+  async function roomsChangedByPack(packId = null) {
     try { sceneList = await zumi.scenes.list(); } catch (e) { console.error('video rooms: list failed', e); }
     const list = await zumi.rooms.list();
     const listed = list.rooms.some((r) => r.id === currentRoomV2Id);
-    if ((!currentRoomV2 && !currentRoom) || (currentRoomV2 && !listed)) {
+    if (packId === 'room.night-city' || (!currentRoomV2 && !currentRoom) || (currentRoomV2 && !listed)) {
       roomNote('');
       const note = $('room-note'); if (note) { note.classList.remove('market-link'); note.onclick = null; }
       await switchRoom(list.selected && list.selected !== 'none' ? list.selected : null);
     } else { paintScenePicker(); await applyScene(); initRoom3d(); }
   }
 
+  // T-31-A15 P3: an open 3D room (Zumi tab or Room tab) follows the outfit pick: it gets its avatar baseline when it opens and a new rev on
+  // every switch after the first (avatar-rev.js; up to alpha.14 nothing sent one, so the room kept the old outfit).
+  const avatarRev = zumi.stage && typeof zumi.stage.produce === 'function' ? createAvatarAnnouncer({ produce: (op, payload) => zumi.stage.produce(op, payload) }) : null;
+  if (avatarRev) for (const ev of ['zumi:room3d', 'zumi:stage-open']) document.addEventListener(ev, (e) => { if (ev !== 'zumi:room3d' || (e.detail && e.detail.active)) avatarRev.opened(); });
+  if (avatarRev && room3d.active) avatarRev.opened(); // a room restored before this line ran
+  let firstSwitch = true;
   async function switchModel(id, { forceEntrance } = {}) {
     const m = models.find((x) => x.id === id);
     if (!m) return null;
+    if (!firstSwitch && avatarRev) avatarRev.changed(); // the settings already name the new file (selectModel answered first)
+    firstSwitch = false;
     const token = ++loadToken;
     $('empty-model').hidden = true;
     setLoading(true, 0);
@@ -721,6 +762,7 @@ async function main() {
     // the entrance reaction would start while the window is frozen.
     try { await renderer.compileAsync(vrm.scene, camera, scene); } catch (e) { console.warn('compileAsync', e); }
     if (token !== loadToken) { VRMUtils.deepDispose(gltf.scene); return null; }
+    if (videoSeated.active) videoSeated.leave({ restore: false }); // alpha.19: the old model leaves the seated controller before it is disposed
     if (current) { scene.remove(current.scene); engine.unbind(); VRMUtils.deepDispose(current.scene); }
     current = vrm;
     currentId = id;
@@ -784,6 +826,30 @@ async function main() {
 
 
 
+  // ---------- video rooms seat her like the 3D room (T-31-DESK alpha.19) ----------
+  // On while a video room shows on the painted v2 room's talk view, she is seated (not float), the 3D guest is off and the stage has her
+  // seat. alpha.19.1: she sits at the model lab's v1.2b talk desk (stage/talk-desk.js), placed as the lab places it: the talk seat as the
+  // chair column, its yaw her facing, the desk 1:1 (the lab's applyDesk); the unchanged talk crop then shows her hands on its keys.
+  function videoSeatAnchor() {
+    if (!videoSeated.available || !current || !currentRoomV2 || !director.room || !director.scene || stageMode === 'float' || room3d.active) return null;
+    if (!engine.rig || !engine.rig.seated || !seatFit.model) return null;
+    const talkSeat = currentRoomV2.views.talk && currentRoomV2.views.talk.seat;
+    if (!talkSeat) return null;
+    return { column: [talkSeat.pos[0], talkSeat.pos[2]], yaw: ((talkSeat.rotYDeg || 0) * Math.PI) / 180, scale: talkSeat.scale || 1 };
+  }
+  /** Enters, re-fits or leaves the video room's seated controller to match the stage now; true while it seats her. On a leave the stage
+   *  places her again through the active view (placeSeated / float). */
+  function syncVideoSeated() {
+    const anchor = videoSeatAnchor();
+    if (anchor) { videoSeated.enter(current, anchor); return true; }
+    if (videoSeated.active) {
+      videoSeated.leave();
+      if (director.room && current) director.applyViewSideEffects(director.switching ? director.toName : director.view);
+    }
+    return false;
+  }
+  let seatedVideoBefore = false;
+
   // ---------- render loop (paused while the board tab is shown) ----------
   let poseFrozen = false; // set only by the dev/test hook below (never in a packaged build)
   let stageVisible = true;
@@ -794,21 +860,28 @@ async function main() {
     last = now;
     workSignal.setChatBusy(replyBusy()); // C1 step 7: a chat turn in flight counts as working; also the 10-min expiry
     // clock -- above the stage-visibility return, so a paused stage (Settings/Board tab) still ends a silent step.
+    if (room3d.active && videoSeated.active) syncVideoSeated(); // alpha.19: the 3D guest takes over, her video-room seat lets go
     if (!stageVisible || !current || room3d.active) return; // the 3D room is the one renderer while it is on (ADR D1)
     if (poseFrozen) { holo.update(now / 1000); floatShadow.update(); director.update(); renderer.render(scene, camera); return; } // dev/test only: comparison shots hold one pose (the holo + shadow still update, so its light A/B renders)
     engine.setSpeechMouth(talk.mouth());
     if (stageMode === 'float') updateFloat(engine, now / 1000); // float pilot: hover the root + refresh rig.hipsPos BEFORE engine.update pins the hips to it
     floatShadow.update(); // float pilot: the floor decal follows the hover's ankle gap (no-op while the mode is off)
     holo.update(now / 1000); // holo pilot: panel position/orientation + light flicker (no-op while the mode is off)
-    workLoop.update(now); // C1 step 8: while working, the beat owns the gaze (after holo.update, so the panel rect is current)
+    // alpha.19: a video room seats her on the 3D room's controller (enters, re-fits, leaves on change); it owns the limbs this frame
+    const seatedVideo = syncVideoSeated();
+    if (seatedVideo && !seatedVideoBefore) workLoop.stop(); // she works at her keys as in Room 2: no panel beats, no work gaze or reach
+    seatedVideoBefore = seatedVideo;
+    if (!seatedVideo) workLoop.update(now); // C1 step 8: while working, the beat owns the gaze (after holo.update, so the panel rect is current)
+    if (seatedVideo) videoSeated.update(dt, now); // the 3D room's order: the rig, then the engine (the core's frame), then afterCore
     engine.update(dt);
+    if (seatedVideo) videoSeated.afterCore();
     director.update(); // T-31 camera modes: view FSM + camera ease + plate cross-fade (incl. the per-frame
     // cover-crop: camera.viewOffset is kept registered with whatever drawPlate() just drew, at the canvas's
     // OWN current size -- see camera-director.js's applyFrameCrop). Never awaits I/O, never touches
     // trigger()/play() -- see camera-director.js's header for the latency-gate reasoning. A no-op when no v2
     // room is loaded (director.room is null). The WebGL viewport is always the full canvas now -- a v2 room's
     // plate+camera cover it edge-to-edge by construction, so there is no letterboxed sub-rect left to scissor to.
-    if (currentRoomV2) seatFit.update(dt, current, director.switching ? director.toName : director.view); // T-31 chair fix: after the pose + camera, before render; never awaits, never triggers
+    if (currentRoomV2 && !seatedVideo) seatFit.update(dt, current, director.switching ? director.toName : director.view); // T-31 chair fix: after the pose + camera, before render; never awaits, never triggers
     renderer.render(scene, camera);
     engine.afterRender();
     if (camRegister.active) camRegister.draw();
@@ -857,12 +930,47 @@ async function main() {
   const talkAvatar = $('talk-avatar');
   if (talkAvatar) talkAvatar.src = avatarUrl(avatarFor('zumi', null)) || '';
   const agentChat = initAgentChat(zumi, $);
+  initTidyLine(zumi, $, { canView: __ZUMI_NEXT_UI__ }); // T-31 alpha.16 L2: the nightly memory tidy-up's one line in the chat block (Tauri host only)
+  // T-31-DESK P4: the front desk's bubbles and "Ask again" (Tauri host, owner build: a public build lists none). One chip on the chat box at a
+  // time: arming the desk drops the card's "Answer differently" chip and the other way round.
+  const desk = initDeskBubbles(zumi, $, { onArm: () => { if (cardsStrip) cardsStrip.cancelReply(); } });
+  const cardsStrip = initCardsStrip(zumi, $, { // T-31 alpha.16 L3: the "needs you" cards, one at a time in the chat block (Tauri host only)
+    onAskback: desk ? (c) => desk.arm(c.key, c.title) : null,
+    onOther: () => { if (desk) desk.cancel(); },
+  });
+  // T-31-DESK holo cards: the two cards float over the stage's bottom-right corner as HUD panels, drag by their header (kept in the
+  // room view, a drop over this face box snaps to the nearest edge), toggle from the room toolbar, and step aside for an arm (back in
+  // the chat block under a 3D room or Brain). The face box is the one the holo checks already use: the head bone +- 0.11 m * model
+  // scale, projected with the live camera (check-float-holo.mjs / check-desk-dock.mjs).
+  const deskFaceBox = () => {
+    const vrm = current;
+    const node = vrm && vrm.humanoid && vrm.humanoid.getRawBoneNode('head');
+    if (!node) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const hb = 0.11 * ((vrm.scale && vrm.scale.x) || 1);
+    const p = node.getWorldPosition(new THREE.Vector3());
+    const pts = [[-hb, -hb], [hb, -hb], [hb, hb], [-hb, hb]].map(([dx, dy]) => {
+      const q = p.clone(); q.x += dx; q.y += dy; q.project(camera);
+      return { x: rect.left + ((q.x + 1) / 2) * rect.width, y: rect.top + ((1 - q.y) / 2) * rect.height };
+    });
+    const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+    return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+  };
+  initDeskDock({ $, armPoints: () => armScreenPoints(engine, canvas), faceBox: deskFaceBox });
   initChatSearch(zumi, $); // T-31-MAUS R6c C: search what was said (Tauri host only; absent without the memory API)
   const attach = initChatAttach($); // T-31-MAUS R6c C: attach an image to the next message (sent for that one request, never kept)
   // T-31-MAUS R4b voice in: the mic button beside the chat box (Tauri host only; null elsewhere). The words land in #msg.
   initVoiceIn(zumi, $);
+  // T-31-DESK layout A: the chat's history, opened in place ("History (n)": the kept turns, this page's sentences and replies, the front desk).
+  const thread = initChatThread(zumi, $);
+  // alpha.19: a /move line for the video room's seated director is a command for her body: no 'send' reflex, no fast reflex for it
+  const moveForSeat = (text) => videoSeated.active && !room3d.active && /^\/move\s+\S/i.test(String(text || '').trim());
   const onSend = (text) => {
-    if (current) runReflexJev(text);
+    if (thread) thread.add(text);
+    if (current && !moveForSeat(text)) runReflexJev(text);
+    if (desk && desk.take(text)) return; // "Ask again" is on: this sentence goes to the front desk (desk.askback), it is not a chat turn
+    if (cardsStrip && cardsStrip.take(text)) return; // "Answer differently" is on: this sentence answers the shown card, it is not a chat turn
     if (agentChat && agentChat.take(text)) { if (attach && attach.count()) attach.say(t('chat.attach.taskMode')); return; }
     if (talk.enabled && current && !talk.muted) {
       // R6f: the pictures travel with the sentence (chat-attach.js sendVia: talk.send(text, pictures), and a failed turn gives them back).
@@ -886,8 +994,61 @@ async function main() {
   // T-31-TAURI R1: Kokoro loads on demand, so the first keystroke after idle asks the host to pre-warm it (the load then
   // overlaps with the user's typing). One call per idle period (30 s without a keystroke); the host is idempotent too.
   { let lastKey = 0; $('msg').addEventListener('input', () => { const t = Date.now(); const idle = t - lastKey > 30000; lastKey = t; if (idle && zumi.talk && zumi.talk.voiceWarm) zumi.talk.voiceWarm().catch(() => {}); }); }
-  const input = attachInput(engine, { stage: stageEl, textbox: $('msg'), onSend });
+  const input = attachInput(engine, { stage: stageEl, textbox: $('msg'), onSend, quietSend: moveForSeat });
   hoverOnHer = () => input.pointerOver(); // C1 step 10: the work loop's hover rule reads the real pointer + hit regions
+  // T-31-DESK layout A (owner fb-36881): two rails around her, the chat floating in the room, every panel foldable / hideable ("Bảng").
+  // Her body box for the rails: every humanoid bone above the legs (the talk camera frames her from the hips up), each grown by 0.11 m at
+  // the chest's depth, the head raised to the top of the hair and the headset (the box check:desk-dock and check:desk-layout measure).
+  const deskBodyBox = () => {
+    const vrm = current;
+    if (!vrm || !vrm.humanoid) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const toScreen = (p) => { const q = p.clone().project(camera); return { x: rect.left + ((q.x + 1) / 2) * rect.width, y: rect.top + ((1 - q.y) / 2) * rect.height }; };
+    const chest = vrm.humanoid.getRawBoneNode('chest') || vrm.humanoid.getRawBoneNode('spine');
+    if (!chest) return null;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    const c0 = chest.getWorldPosition(new THREE.Vector3());
+    const s0 = toScreen(c0), s1 = toScreen(c0.clone().addScaledVector(right, 1));
+    const pxPerM = Math.hypot(s1.x - s0.x, s1.y - s0.y);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (p, r) => { const q = toScreen(p), d = r * pxPerM; x0 = Math.min(x0, q.x - d); x1 = Math.max(x1, q.x + d); y0 = Math.min(y0, q.y - d); y1 = Math.max(y1, q.y + d); };
+    for (const name of Object.keys(vrm.humanoid.humanBones)) {
+      if (/Leg|Foot|Toes/.test(name)) continue;
+      const node = vrm.humanoid.getRawBoneNode(name);
+      if (!node) continue;
+      const p = node.getWorldPosition(new THREE.Vector3());
+      add(p, 0.11);
+      if (name === 'head') add(p.clone().add(new THREE.Vector3(0, 0.2, 0)), 0.16);
+    }
+    if (!Number.isFinite(x0)) return null;
+    return { left: Math.max(x0, rect.left), top: Math.max(y0, rect.top), right: Math.min(x1, rect.right), bottom: Math.min(y1, rect.bottom) };
+  };
+  // The Working screen (3D, beside her): folding or hiding it keeps it down whatever the working signal says (holo-screen.js setUserOff).
+  const deskWorking = {
+    wanted: () => Boolean(currentRoomV2 && currentRoomV2.views && currentRoomV2.views.talk) && workPanelOn(stageMode, engine.working, isPublicBuild(info)),
+    rect: () => {
+      if (!holo.on) return null;
+      const r = holo.screenRect();
+      if (!r) return null;
+      const c = canvas.getBoundingClientRect();
+      return { left: c.left + ((r.x0 + 1) / 2) * c.width, right: c.left + ((r.x1 + 1) / 2) * c.width, top: c.top + ((1 - r.y1) / 2) * c.height, bottom: c.top + ((1 - r.y0) / 2) * c.height };
+    },
+    setUserOff: (off) => { holo.setUserOff(off); if (!off) applyWorkPanel(); }, // unfolded: the working rule decides again (placement, clamp, on)
+    // layout A: the screen is drawn in the left rail's slot (client px -> stage NDC each frame); null: its own spot beside her hips
+    setSlot: (slot) => {
+      deskSlot = slot;
+      holo.setScreenAnchor(slot ? () => {
+        const c = canvas.getBoundingClientRect();
+        if (!deskSlot || !c.width || !c.height) return null;
+        return { x0: ((deskSlot.left - c.left) / c.width) * 2 - 1, x1: ((deskSlot.left + deskSlot.width - c.left) / c.width) * 2 - 1, y1: 1 - ((deskSlot.top - c.top) / c.height) * 2 };
+      } : null);
+    },
+  };
+  let deskSlot = null;
+  const deskLayout = initDeskLayout({ $, bodyBox: deskBodyBox, working: deskWorking, onSendClick: () => input.keyInput('Enter') });
+  // Dev runs only (the app is not packaged): check:desk-layout reads the placement through this seam, like window.__zumiScene.
+  if (!info.packaged) window.__zumiDesk = { layout: deskLayout, working: deskWorking, bodyBox: deskBodyBox, thread, slot: () => deskSlot, holo: () => ({ on: holo.on, placement: holo.placement, anchored: Boolean(holo.screenAnchor), scale: holo.group.scale.x }) };
 
   // ---------- window focus / board events / gesture commands ----------
   let locked = false; // self-test ignores real OS focus + mouse so screenshots are deterministic
@@ -1289,6 +1450,8 @@ async function main() {
   initSettingsTabs();
   // CT-01: the Content tab, owner build only (content.js shows the tab only for app:info.ownerAdmin with the host's content bridge).
   initContent({ zumi, info });
+  // ACC-01 T16: the nick-sets panel, owner build only (acc.js shows the tab only for app:info.ownerAdmin with the host's acc bridge).
+  initAcc({ zumi, info });
   // The Marketplace reads the stage's two pickers and switches through them, so "Use" and the picker can never disagree.
   const pickerRows = (select, hidden) => (hidden ? [] : [...select.options].filter((o) => o.value).map((o) => ({ id: o.value, label: o.textContent, selected: o.value === select.value })));
   // 0.3.5-alpha.9.10 (OSS-02 step 2, owner 17-11): the Board tab is shown only while the Marketplace card "Laneboard" is on. Turning it

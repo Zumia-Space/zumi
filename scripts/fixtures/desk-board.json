@@ -1,0 +1,506 @@
+{
+ "_about": "T-31-DESK P3 check-desk fixtures, cut from the P0 probe board state (app shape, 23-11-2026) by a scratch cutter. Real: coordinator reply/receipt/cos-report/hand-off records and internal asks, verbatim. Replaced: owner bodies, client titles and client bodies (synthetic, fake client \"Orvik\"); fb-28983 re-stamped to 23-11 10:30Z so it arrives after the after read.",
+ "before": {
+  "tasks": [
+   {
+    "id": "L-01-BAND",
+    "title": "Demo: nhóm nhạc 8-bit theo yêu cầu"
+   },
+   {
+    "id": "V-03",
+    "title": "Studio nội bộ: thêm tạo video bằng AI cho cả công ty dùng"
+   },
+   {
+    "id": "T-31-DESK",
+    "title": "Zumi nói thành tiếng câu trả lời của bàn tiếp anh và việc cần anh quyết, anh trả lời ngay trong app"
+   },
+   {
+    "id": "F-04",
+    "title": "Trang chủ mới: 1 agent điều phối + chợ (tiếng Anh trước)"
+   },
+   {
+    "id": "OSS-02",
+    "title": "Quản lý mã nguồn Zumi: xử lý issue, cập nhật mã nguồn, README"
+   },
+   {
+    "id": "OSS-01",
+    "title": "Marketing mã nguồn mở Zumi: chọn kênh giới thiệu sản phẩm"
+   },
+   {
+    "id": "C-53",
+    "title": "Client job c-53 for the shop"
+   },
+   {
+    "id": "C-54",
+    "title": "Client job c-54 for the shop"
+   },
+   {
+    "id": "3K-BOX",
+    "title": "Client job 3k-box for the shop"
+   }
+  ],
+  "messages": [
+   {
+    "id": "fb-28979",
+    "task_id": "OSS-01",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-20T11:53:14.337Z"
+   }
+  ],
+  "attention": {
+   "waiting": [
+    {
+     "kind": "ask",
+     "id": "ask-31944",
+     "task_id": "V-03",
+     "step_id": "ask-11230927",
+     "text": "[MÁY] BẤM CONNECT COLAB ĐỂ CHẠY MINIMAX? Gì: MiniMax trong Studio vẫn bật, đang có 8 video chờ (7 MiniMax), nhưng máy chạy Colab đã tắt từ 19-11. Em đã mở sẵn tab Colab ở Chrome hồ sơ 7. Anh chọn loại máy G4 rồi bấm Connect; em nạp chương trình, chạy hết hàng chờ rồi xoá máy để không tốn thêm.\nMặc định: Anh bấm: Runtime → Change runtime type → G4 → Save → Connect\nTHỬ LẠI: Studio → mục MiniMax → video thử 8 giây chuyển sang Xong và mở được",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T09:27:57.159Z"
+    }
+   ]
+  }
+ },
+ "after": {
+  "tasks": [
+   {
+    "id": "L-01-BAND",
+    "title": "Demo: nhóm nhạc 8-bit theo yêu cầu"
+   },
+   {
+    "id": "V-03",
+    "title": "Studio nội bộ: thêm tạo video bằng AI cho cả công ty dùng"
+   },
+   {
+    "id": "T-31-DESK",
+    "title": "Zumi nói thành tiếng câu trả lời của bàn tiếp anh và việc cần anh quyết, anh trả lời ngay trong app"
+   },
+   {
+    "id": "F-04",
+    "title": "Trang chủ mới: 1 agent điều phối + chợ (tiếng Anh trước)"
+   },
+   {
+    "id": "OSS-02",
+    "title": "Quản lý mã nguồn Zumi: xử lý issue, cập nhật mã nguồn, README"
+   },
+   {
+    "id": "OSS-01",
+    "title": "Marketing mã nguồn mở Zumi: chọn kênh giới thiệu sản phẩm"
+   },
+   {
+    "id": "C-53",
+    "title": "Client job c-53 for the shop"
+   },
+   {
+    "id": "C-54",
+    "title": "Client job c-54 for the shop"
+   },
+   {
+    "id": "3K-BOX",
+    "title": "Client job 3k-box for the shop"
+   }
+  ],
+  "messages": [
+   {
+    "id": "fb-28979",
+    "task_id": "OSS-01",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-20T11:53:14.337Z"
+   },
+   {
+    "id": "fb-31937",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T09:23:57.796Z"
+   },
+   {
+    "id": "fb-31939",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Có chứ anh, nhiều người thật vẫn livestream hát/đánh cover trên YouTube. Họ không bị cấm, chỉ chịu rủi ro: hệ thống nhận diện bản quyền có thể tắt tiếng đoạn nhạc, chặn phát lại hoặc cắt luồng; tiền từ phần nhạc cover thường về chủ bài chứ không chia cho người live; hiếm khi bị gậy, trừ khi chủ bài gửi khiếu nại thủ công. Kênh mình cũng vậy: nhạc đánh từ MIDI là bản tự chơi, không dùng bản thu gốc, nhưng bài hát vẫn là của tác giả, nên live cover được nhưng không chắc kiếm tiền từ phần nhạc. Muốn kiếm tiền chắc chắn thì dùng nhạc tự sáng tác hoặc nhạc có giấy phép, cover để làm video đăng thường.",
+    "ts": "2026-11-23T09:25:32.903Z",
+    "reply_to": "fb-31937"
+   },
+   {
+    "id": "fb-31903",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:56:23.996Z"
+   },
+   {
+    "id": "fb-31915",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "CoS: anh askback on ask-11230753 says the spare machine is still logged in. Front desk answered the YouTube copyright part (covers: rights holder decides revenue share per song on uploads; live streams get muted/interrupted, cover revenue share is effectively upload-only; use original or licensed AI music for live). Work: have Vesta2 run claude auth status on the spare machine for the background claude CLI used by /goal. If loggedIn true: clear ask-11230753 and run the next band batch via /goal. If false: tell anh plainly that his open window is a different session than the background CLI and re-ask with the exact one-line step. Done = auth status evidence on this row and either the ask cleared or re-asked.\nSkill đã dùng: board-update",
+    "ts": "2026-11-23T08:59:30.441Z",
+    "reply_to": "fb-31903"
+   },
+   {
+    "id": "fb-31879",
+    "task_id": "OSS-02",
+    "kind": "approve",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:46:07.681Z"
+   },
+   {
+    "id": "fb-31886",
+    "task_id": "OSS-02",
+    "kind": "receipt",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Đổi: Anh cho đẩy cả 7 đợt lên GitHub, và các bản sau cũng tự đẩy gối đầu, không hỏi lại\nLịch: Đợt 0 (đồng bộ nội bộ) đang chạy; đẩy đợt 1 ngay khi xong\nBước tiếp: Đẩy lần lượt 7 đợt, mỗi đợt kiểm trước khi đẩy; phần mô hình ẩn và danh sách GIỮ LẠI không bao giờ lên repo công khai",
+    "ts": "2026-11-23T08:47:41.515Z",
+    "reply_to": "fb-31879"
+   },
+   {
+    "id": "fb-24600",
+    "task_id": "V-03",
+    "kind": "cos-report",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Anh chọn chờ G4 (không thuê). Em thử lại G4 lúc 08:00 sáng nay, sau đó mỗi 2 tiếng; có máy là chạy 62 video rồi xoá máy.",
+    "ts": "2026-11-17T22:41:37.308Z"
+   },
+   {
+    "id": "fb-28981",
+    "task_id": "OSS-01",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Em đang kiểm xem Muse có đường nào cho agent khác (như em) gửi việc vào không — tài liệu Muse Gadget em đọc trước đây chỉ có chiều ngược lại: Muse điều khiển máy Linux đã ghép (chạy lệnh, đọc/ghi file). Có kết quả em trả lời anh ngay ở đây, kèm cách làm và rủi ro (máy ghép vào Tailscale thì Muse với tới được các máy khác trong mạng; vài diễn đàn như Hacker News, Reddit cấm bài do bot đăng).",
+    "ts": "2026-11-20T11:54:45.217Z",
+    "reply_to": "fb-28979"
+   },
+   {
+    "id": "fb-31088",
+    "task_id": "C-54",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-22T08:05:37.819Z"
+   },
+   {
+    "id": "fb-31096",
+    "task_id": "C-54",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Orvik đã nhận bản nháp, em gửi báo giá 500k cho Orvik chiều nay.\nNÓI: Em đã gửi bản nháp cho Orvik rồi anh.",
+    "ts": "2026-11-22T08:07:27.862Z",
+    "reply_to": "fb-31088"
+   }
+  ],
+  "attention": {
+   "waiting": [
+    {
+     "kind": "ask",
+     "id": "ask-31944",
+     "task_id": "V-03",
+     "step_id": "ask-11230927",
+     "text": "[MÁY] BẤM CONNECT COLAB ĐỂ CHẠY MINIMAX? Gì: MiniMax trong Studio vẫn bật, đang có 8 video chờ (7 MiniMax), nhưng máy chạy Colab đã tắt từ 19-11. Em đã mở sẵn tab Colab ở Chrome hồ sơ 7. Anh chọn loại máy G4 rồi bấm Connect; em nạp chương trình, chạy hết hàng chờ rồi xoá máy để không tốn thêm.\nMặc định: Anh bấm: Runtime → Change runtime type → G4 → Save → Connect\nTHỬ LẠI: Studio → mục MiniMax → video thử 8 giây chuyển sang Xong và mở được",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T09:27:57.159Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-31998-1",
+     "task_id": "T-31-DESK",
+     "step_id": "ask-a1-voice",
+     "text": "[GIỌNG] ZUMI TỰ NÓI THÀNH TIẾNG KHI CÓ CÂU TRẢ LỜI HOẶC VIỆC CẦN ANH QUYẾT, HAY CHỈ HIỆN CHỮ RỒI ANH BẤM MỚI ĐỌC?\nGì: Zumi đọc câu trả lời của bàn tiếp anh và câu hỏi cần anh quyết bằng giọng Việt anh đang dùng trong app.\nLưu ý: nội dung đọc to có thể có tên khách hoặc số tiền, người ngồi gần nghe được.\nGiờ yên lặng 22:30 đến 07:30 và nút tắt tiếng giữ như cũ: lúc đó chỉ hiện chữ.\nMặc định: tự nói thành tiếng; tiếng báo xong từng bước thì thôi không đọc nữa.\nTHỬ LẠI: sau khi cài bản mới, anh bấm Hỏi lại trên một việc bất kỳ; trong khoảng 4 phút Zumi nói câu trả lời và hiện bong bóng trong khung chat.",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:20:40.078Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90053",
+     "task_id": "C-53",
+     "step_id": "ask-ask-90053",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:05:00.000Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90091",
+     "task_id": "3K-BOX",
+     "step_id": "ask-ask-90091",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:06:00.000Z"
+    }
+   ]
+  }
+ },
+ "later": {
+  "tasks": [
+   {
+    "id": "L-01-BAND",
+    "title": "Demo: nhóm nhạc 8-bit theo yêu cầu"
+   },
+   {
+    "id": "V-03",
+    "title": "Studio nội bộ: thêm tạo video bằng AI cho cả công ty dùng"
+   },
+   {
+    "id": "T-31-DESK",
+    "title": "Zumi nói thành tiếng câu trả lời của bàn tiếp anh và việc cần anh quyết, anh trả lời ngay trong app"
+   },
+   {
+    "id": "F-04",
+    "title": "Trang chủ mới: 1 agent điều phối + chợ (tiếng Anh trước)"
+   },
+   {
+    "id": "OSS-02",
+    "title": "Quản lý mã nguồn Zumi: xử lý issue, cập nhật mã nguồn, README"
+   },
+   {
+    "id": "OSS-01",
+    "title": "Marketing mã nguồn mở Zumi: chọn kênh giới thiệu sản phẩm"
+   },
+   {
+    "id": "C-53",
+    "title": "Client job c-53 for the shop"
+   },
+   {
+    "id": "C-54",
+    "title": "Client job c-54 for the shop"
+   },
+   {
+    "id": "3K-BOX",
+    "title": "Client job 3k-box for the shop"
+   }
+  ],
+  "messages": [
+   {
+    "id": "fb-28979",
+    "task_id": "OSS-01",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-20T11:53:14.337Z"
+   },
+   {
+    "id": "fb-31937",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T09:23:57.796Z"
+   },
+   {
+    "id": "fb-31939",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Có chứ anh, nhiều người thật vẫn livestream hát/đánh cover trên YouTube. Họ không bị cấm, chỉ chịu rủi ro: hệ thống nhận diện bản quyền có thể tắt tiếng đoạn nhạc, chặn phát lại hoặc cắt luồng; tiền từ phần nhạc cover thường về chủ bài chứ không chia cho người live; hiếm khi bị gậy, trừ khi chủ bài gửi khiếu nại thủ công. Kênh mình cũng vậy: nhạc đánh từ MIDI là bản tự chơi, không dùng bản thu gốc, nhưng bài hát vẫn là của tác giả, nên live cover được nhưng không chắc kiếm tiền từ phần nhạc. Muốn kiếm tiền chắc chắn thì dùng nhạc tự sáng tác hoặc nhạc có giấy phép, cover để làm video đăng thường.",
+    "ts": "2026-11-23T09:25:32.903Z",
+    "reply_to": "fb-31937"
+   },
+   {
+    "id": "fb-31903",
+    "task_id": "L-01-BAND",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:56:23.996Z"
+   },
+   {
+    "id": "fb-31915",
+    "task_id": "L-01-BAND",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "CoS: anh askback on ask-11230753 says the spare machine is still logged in. Front desk answered the YouTube copyright part (covers: rights holder decides revenue share per song on uploads; live streams get muted/interrupted, cover revenue share is effectively upload-only; use original or licensed AI music for live). Work: have Vesta2 run claude auth status on the spare machine for the background claude CLI used by /goal. If loggedIn true: clear ask-11230753 and run the next band batch via /goal. If false: tell anh plainly that his open window is a different session than the background CLI and re-ask with the exact one-line step. Done = auth status evidence on this row and either the ask cleared or re-asked.\nSkill đã dùng: board-update",
+    "ts": "2026-11-23T08:59:30.441Z",
+    "reply_to": "fb-31903"
+   },
+   {
+    "id": "fb-31879",
+    "task_id": "OSS-02",
+    "kind": "approve",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-23T08:46:07.681Z"
+   },
+   {
+    "id": "fb-31886",
+    "task_id": "OSS-02",
+    "kind": "receipt",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Đổi: Anh cho đẩy cả 7 đợt lên GitHub, và các bản sau cũng tự đẩy gối đầu, không hỏi lại\nLịch: Đợt 0 (đồng bộ nội bộ) đang chạy; đẩy đợt 1 ngay khi xong\nBước tiếp: Đẩy lần lượt 7 đợt, mỗi đợt kiểm trước khi đẩy; phần mô hình ẩn và danh sách GIỮ LẠI không bao giờ lên repo công khai",
+    "ts": "2026-11-23T08:47:41.515Z",
+    "reply_to": "fb-31879"
+   },
+   {
+    "id": "fb-24600",
+    "task_id": "V-03",
+    "kind": "cos-report",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Anh chọn chờ G4 (không thuê). Em thử lại G4 lúc 08:00 sáng nay, sau đó mỗi 2 tiếng; có máy là chạy 62 video rồi xoá máy.",
+    "ts": "2026-11-17T22:41:37.308Z"
+   },
+   {
+    "id": "fb-28981",
+    "task_id": "OSS-01",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Em đang kiểm xem Muse có đường nào cho agent khác (như em) gửi việc vào không — tài liệu Muse Gadget em đọc trước đây chỉ có chiều ngược lại: Muse điều khiển máy Linux đã ghép (chạy lệnh, đọc/ghi file). Có kết quả em trả lời anh ngay ở đây, kèm cách làm và rủi ro (máy ghép vào Tailscale thì Muse với tới được các máy khác trong mạng; vài diễn đàn như Hacker News, Reddit cấm bài do bot đăng).",
+    "ts": "2026-11-20T11:54:45.217Z",
+    "reply_to": "fb-28979"
+   },
+   {
+    "id": "fb-31088",
+    "task_id": "C-54",
+    "kind": "askback",
+    "author": {
+     "name": "owner",
+     "role": "owner"
+    },
+    "body": "(owner message: body left out of the fixture)",
+    "ts": "2026-11-22T08:05:37.819Z"
+   },
+   {
+    "id": "fb-31096",
+    "task_id": "C-54",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Chốt: Orvik đã nhận bản nháp, em gửi báo giá 500k cho Orvik chiều nay.\nNÓI: Em đã gửi bản nháp cho Orvik rồi anh.",
+    "ts": "2026-11-22T08:07:27.862Z",
+    "reply_to": "fb-31088"
+   },
+   {
+    "id": "fb-28983",
+    "task_id": "OSS-01",
+    "kind": "reply",
+    "author": {
+     "name": "coordinator",
+     "role": "coordinator"
+    },
+    "body": "Kết quả tra Muse: (1) Muse không có cổng chính thức để agent khác giao việc. Bộ Muse Gadget có hàm gửi tin vào cuộc chat, nhưng tài liệu không nói Muse sẽ làm gì với tin đó — phải thử mới biết. (2) Tài liệu không có trình duyệt hay đăng bài lên web; Muse chỉ chạy lệnh trên máy Linux đã ghép, nên muốn đăng bài thì máy đó phải có trình duyệt đã đăng nhập sẵn tài khoản của anh. (3) Rủi ro: Muse chạy lệnh với đúng quyền của tài khoản trên máy đó (có sudo thì Muse cũng có), ghép máy không chống được kẻ đứng giữa; máy nằm trong Tailscale thì Muse với tới các máy khác. Em đề xuất: tuần 1 khoảng 10 bài, các diễn đàn ghét bot (Hacker News, Reddit) anh tự đăng bằng bài em soạn sẵn; X/Threads/Facebook làm thành quy trình đăng tự động (đúng ý anh: việc lặp lại thì làm quy trình). Nếu anh vẫn muốn thử Muse: 1 máy ảo riêng, không vào Tailscale, tài khoản không có sudo, thử 1 diễn đàn bằng tài khoản phụ. Em hỏi anh chọn ở câu hỏi mới.",
+    "ts": "2026-11-23T10:30:00.000Z",
+    "reply_to": "fb-28979"
+   }
+  ],
+  "attention": {
+   "waiting": [
+    {
+     "kind": "ask",
+     "id": "ask-31944",
+     "task_id": "V-03",
+     "step_id": "ask-11230927",
+     "text": "[MÁY] BẤM CONNECT COLAB ĐỂ CHẠY MINIMAX? Gì: MiniMax trong Studio vẫn bật, đang có 8 video chờ (7 MiniMax), nhưng máy chạy Colab đã tắt từ 19-11. Em đã mở sẵn tab Colab ở Chrome hồ sơ 7. Anh chọn loại máy G4 rồi bấm Connect; em nạp chương trình, chạy hết hàng chờ rồi xoá máy để không tốn thêm.\nMặc định: Anh bấm: Runtime → Change runtime type → G4 → Save → Connect\nTHỬ LẠI: Studio → mục MiniMax → video thử 8 giây chuyển sang Xong và mở được",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T09:27:57.159Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-31998-1",
+     "task_id": "T-31-DESK",
+     "step_id": "ask-a1-voice",
+     "text": "[GIỌNG] ZUMI TỰ NÓI THÀNH TIẾNG KHI CÓ CÂU TRẢ LỜI HOẶC VIỆC CẦN ANH QUYẾT, HAY CHỈ HIỆN CHỮ RỒI ANH BẤM MỚI ĐỌC?\nGì: Zumi đọc câu trả lời của bàn tiếp anh và câu hỏi cần anh quyết bằng giọng Việt anh đang dùng trong app.\nLưu ý: nội dung đọc to có thể có tên khách hoặc số tiền, người ngồi gần nghe được.\nGiờ yên lặng 22:30 đến 07:30 và nút tắt tiếng giữ như cũ: lúc đó chỉ hiện chữ.\nMặc định (sửa): tự nói thành tiếng; tiếng báo xong từng bước thì thôi không đọc nữa.\nTHỬ LẠI: sau khi cài bản mới, anh bấm Hỏi lại trên một việc bất kỳ; trong khoảng 4 phút Zumi nói câu trả lời và hiện bong bóng trong khung chat.",
+     "options": [],
+     "rev": 2,
+     "since": "2026-11-23T10:20:40.078Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90053",
+     "task_id": "C-53",
+     "step_id": "ask-ask-90053",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:05:00.000Z"
+    },
+    {
+     "kind": "ask",
+     "id": "ask-90091",
+     "task_id": "3K-BOX",
+     "step_id": "ask-ask-90091",
+     "text": "[GIAO] GỬI BẢN GIAO CHO KHÁCH HÔM NAY?\nGì: bản giao đã qua kiểm tra.\nMặc định: gửi hôm nay.\nTHỬ LẠI: mở thư mục giao, thấy đủ tệp.\nNÓI: Em gửi bản giao cho khách hôm nay nhé anh?",
+     "options": [],
+     "rev": 1,
+     "since": "2026-11-23T10:06:00.000Z"
+    }
+   ]
+  }
+ }
+}

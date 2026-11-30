@@ -11,8 +11,11 @@
 // Launch-scope memory (notes only): a host with add(text) -> { ok, item } | { ok:false, error } gets the "+ Note" composer;
 // a host whose status says kinds: ['note'] stores no conversations, so the Notes / Conversations filter is hidden and the switch
 // reads "Use my notes when chatting". A host without either keeps the slice 3b list exactly as before.
+// alpha.16 L2, the nightly tidy-up (memory-tidy-ui.js): a host with memory.tidy groups each run's journal rows under one header with its Undo and
+// gets "Tidy now"; a host with archived/unarchive gets the "Set aside (N)" filter, its rows and Restore.
 import { t, getLocale } from '../../i18n.js';
 import { el, whenText } from './dom.js';
+import { tidyAvailable, archiveAvailable, groupJournal, tidyGroup, archivedRow, tidyRunNote, tidyUndoNote } from './memory-tidy-ui.js';
 
 export const PAGE = 50;
 const SEARCH_DELAY_MS = 200;
@@ -31,7 +34,7 @@ export function memoryCountText(n) { return n === 1 ? t('brain.mem.countOne') : 
 /** Fills `host`. `onCount(n)` tells the card header the count the host reports. */
 export function renderMemoryList(host, { onCount = () => {} } = {}) {
   const mem = window.zumi.memory;
-  const ui = { journal: [], kind: 'all', query: '', items: [], more: false, enabled: true, count: 0, note: '', error: '', loaded: false, notesOnly: false, reset: false, unavailable: false, editing: null, draft: '' };
+  const ui = { journal: [], archived: [], recent: new Map(), kind: 'all', query: '', items: [], more: false, enabled: true, count: 0, note: '', error: '', loaded: false, notesOnly: false, reset: false, unavailable: false, editing: null, draft: '' };
   let seq = 0, timer = 0;
   host.textContent = '';
 
@@ -66,7 +69,12 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
     b.addEventListener('click', () => { ui.kind = k; load(true); });
     kindBtn[k] = b; kinds.appendChild(b);
   }
-  bar.append(search, kinds);
+  const canTidy = tidyAvailable(mem);
+  const canArchive = archiveAvailable(mem);
+  const archivedBtn = el('button', 'nb-toggle nb-kind-archived', t('brain.mem.filter.archived', { n: 0 })); archivedBtn.type = 'button'; archivedBtn.dataset.kind = 'archived';
+  archivedBtn.hidden = !canArchive;
+  archivedBtn.addEventListener('click', () => { ui.kind = 'archived'; load(true); });
+  bar.append(search, kinds, archivedBtn);
   const list = el('div', 'nb-list'); list.setAttribute('role', 'list');
   const more = el('button', 'nb-toggle nb-more', t('brain.mem.more')); more.type = 'button';
   more.addEventListener('click', () => load(false));
@@ -80,7 +88,9 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
   const foot = el('div', 'nb-mem-foot');
   const exportBtn = el('button', 'nb-toggle', t('brain.mem.export')); exportBtn.type = 'button';
   const status = el('p', 'nb-mute nb-mem-status'); status.setAttribute('aria-live', 'polite');
-  foot.append(exportBtn);
+  const tidyBtn = el('button', 'nb-toggle nb-tidy-run', t('brain.mem.tidyNow')); tidyBtn.type = 'button';
+  tidyBtn.hidden = !(canTidy && typeof mem.tidy.run === 'function');
+  foot.append(exportBtn, tidyBtn);
   host.append(privacy, privacyBtn, composer, bar, list, more, journal, foot, status);
 
   const arr = (v) => (Array.isArray(v) ? v : []);
@@ -92,11 +102,13 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
     foot.hidden = ui.unavailable; composer.hidden = !canAdd || ui.unavailable;
     kinds.hidden = ui.notesOnly;
     for (const k of KINDS) { kindBtn[k].setAttribute('aria-pressed', String(ui.kind === k)); }
+    archivedBtn.setAttribute('aria-pressed', String(ui.kind === 'archived'));
+    archivedBtn.textContent = t('brain.mem.filter.archived', { n: ui.archived.length });
     list.textContent = '';
     if (ui.error) list.appendChild(el('p', 'nb-empty', ui.error));
-    else if (ui.loaded && !ui.items.length) list.appendChild(el('p', 'nb-empty', t(ui.query.trim() || ui.kind !== 'all' ? 'brain.mem.emptyQuery' : 'brain.mem.empty')));
+    else if (ui.loaded && !ui.items.length) list.appendChild(el('p', 'nb-empty', t(ui.kind === 'archived' && !ui.query.trim() ? 'brain.mem.archivedEmpty' : ui.query.trim() || ui.kind !== 'all' ? 'brain.mem.emptyQuery' : 'brain.mem.empty')));
     else if (!ui.loaded) list.appendChild(el('p', 'nb-empty', t('brain.mem.loading')));
-    for (const it of ui.items) list.appendChild(row(it));
+    for (const it of ui.items) list.appendChild(ui.kind === 'archived' ? archivedRow(it, { onRestore: restore }) : row(it));
     more.hidden = !ui.more;
     paintJournal();
     status.textContent = ui.unavailable ? t('brain.mem.unavailable') : ui.note || (ui.reset ? t('brain.mem.reset') : '') || (ui.loaded && !ui.enabled ? t('brain.mem.offNote') : '');
@@ -109,13 +121,14 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
     if (journal.hidden) return;
     jhead.textContent = t('brain.mem.j.title');
     if (!ui.jset) { journal.open = ui.journal.some((j) => j.actor === 'agent'); ui.jset = true; } // opens by itself the first time the AI has changed something
-    for (const j of ui.journal) jlist.appendChild(jrow(j));
+    for (const e of groupJournal(ui.journal)) jlist.appendChild(e.rows ? tidyGroup(e, ui.recent, { jrow, onUndo: undoRun }) : jrow(e));
   }
   function jrow(j) {
     const r = el('div', 'nb-jrow'); r.dataset.journal = j.id; r.setAttribute('role', 'listitem');
     const top = el('div', 'nb-step-top');
-    top.append(el('span', `nb-chip${j.actor === 'agent' ? ' nb-ai-chip' : ''}`, j.actor === 'agent' ? t('brain.mem.j.ai') : t(j.via === 'undo' ? 'brain.mem.j.youUndo' : 'brain.mem.j.you')));
-    top.appendChild(el('span', 'nb-chip', t(`brain.mem.j.${j.kind === 'created' ? 'added' : j.kind === 'deleted' ? 'forgot' : 'changed'}`)));
+    const who = j.actor === 'agent' ? t(j.via === 'tidy' ? 'brain.mem.j.tidy' : 'brain.mem.j.ai') : t(j.via === 'undo' ? 'brain.mem.j.youUndo' : 'brain.mem.j.you');
+    top.append(el('span', `nb-chip${j.actor === 'agent' ? ' nb-ai-chip' : ''}`, who));
+    top.appendChild(el('span', 'nb-chip', t(`brain.mem.j.${j.kind === 'created' ? 'added' : j.kind === 'deleted' ? 'forgot' : j.kind === 'archived' ? 'setAside' : 'changed'}`)));
     const when = whenText(j.at, getLocale());
     if (when) top.appendChild(el('span', 'nb-when', when));
     top.appendChild(el('span', 'nb-sp'));
@@ -130,6 +143,26 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
     r.appendChild(el('p', 'nb-text', j.kind === 'edited' ? `${text(j.text)} → ${text(j.to)}` : text(j.text)));
     if (!j.canRevert) r.appendChild(el('p', 'nb-mute nb-text', t('brain.mem.j.cant')));
     return r;
+  }
+  async function undoRun(run) {
+    let r;
+    try { r = await mem.tidy.undo(run); } catch (e) { return fail(e); }
+    ui.note = tidyUndoNote(r);
+    await load(true);
+  }
+  async function restore(aid) {
+    let r;
+    try { r = await mem.unarchive(aid); } catch (e) { return fail(e); }
+    ui.note = t(r && r.ok ? 'brain.mem.restored' : 'brain.mem.restoreGone');
+    await load(true);
+  }
+  async function tidyNow() {
+    tidyBtn.disabled = true; ui.note = t('brain.mem.tidyBusy'); paint();
+    let r;
+    try { r = await mem.tidy.run(); } catch (e) { r = { ok: false, error: (e && e.message) || String(e) }; }
+    tidyBtn.disabled = false;
+    ui.note = tidyRunNote(r);
+    await load(true);
   }
   async function undoRow(id) {
     let r;
@@ -182,6 +215,12 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
     privacy.textContent = typeof (s && s.dir) === 'string' && s.dir ? t('brain.mem.privacy', { dir: s.dir }) : t('brain.mem.privacyNoDir');
     onCount(ui.count);
   }
+  // The tidy runs the host still lists (for each group's header and Undo) and the archived notes (the filter's count and its rows). Both are
+  // conveniences like the journal: a failure never costs the list.
+  async function readTidy() {
+    if (canTidy) { try { const st = await mem.tidy.status(); ui.recent = new Map(arr(st && st.recent).map((r) => [r.run, r])); } catch { ui.recent = new Map(); } }
+    if (canArchive) { try { const r = await mem.archived(); ui.archived = r && r.ok !== false ? arr(r.items) : []; } catch { ui.archived = []; } }
+  }
   async function readJournal() {
     if (!canJournal) return;
     try { const r = await mem.journal({ limit: JOURNAL_SHOWN }); ui.journal = r && r.ok !== false ? arr(r.items) : []; } catch { ui.journal = []; } // the journal is a convenience: a failure never costs the list
@@ -194,7 +233,15 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
     if (ui.kind !== 'all') args.kind = ui.kind;
     if (!reset && ui.items.length) args.beforeId = ui.items[ui.items.length - 1].id;
     try {
-      if (reset) { await readStatus(); await readJournal(); }
+      if (reset) { await readStatus(); await readJournal(); await readTidy(); }
+      if (ui.kind === 'archived') {
+        // the archived list is one read (it is small): searched here, newest set aside first, no pages
+        if (mine !== seq) return;
+        const q = ui.query.trim().toLowerCase();
+        ui.items = q ? ui.archived.filter((a) => String(a.text).toLowerCase().includes(q)) : ui.archived.slice();
+        ui.more = false; ui.error = ''; ui.loaded = true;
+        return paint();
+      }
       const res = await mem.list(args);
       if (mine !== seq) return; // a newer search or filter already answered
       const items = Array.isArray(res) ? res : arr(res && res.items);
@@ -243,6 +290,7 @@ export function renderMemoryList(host, { onCount = () => {} } = {}) {
   addBtn.addEventListener('click', addNote);
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { ui.query = search.value; load(true); }, SEARCH_DELAY_MS); });
   exportBtn.addEventListener('click', exportAll);
+  tidyBtn.addEventListener('click', tidyNow);
 
   paint();
   load(true);

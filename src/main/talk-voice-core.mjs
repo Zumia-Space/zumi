@@ -59,6 +59,7 @@ export function voicePrefsOf(settings, ownerFlag = false) {
  * @param {() => object|null} [o.kokoro]             kokoro-tts.js instance (speed push on a pref change)
  * @param {() => object|null} [o.cloud]              cloud.js instance (the build's own talk server, when configured)
  * @param {(sayId: string) => boolean} [o.isLiveSay] scheduler.isLive(sayId)
+ * @param {(sayId: string) => string|null} [o.liveSayLang] scheduler.liveLang(sayId): the language a line was issued in (desk: 'vi')
  * @param {(turnId: string) => object|null} [o.takeLiveReply]  the liveReplies map's take-and-delete
  * @param {(sayId: string) => boolean} [o.saySilent]  the test-build ZUMI_TEST_SAY_SILENT hook
  * @param {() => string|null} [o.forceTtsFail]  the Electron E2E ZUMI_E2E_FORCE_TTS_FAIL substring (null = off)
@@ -76,6 +77,7 @@ export function createTalkVoiceCore({
   kokoro = () => null,
   cloud = () => null,
   isLiveSay = () => false,
+  liveSayLang = () => null,
   takeLiveReply = () => null,
   saySilent = () => false,
   // Electron's own test-only env hooks. Defaults keep Electron byte-identical; a host that must not honour them
@@ -176,7 +178,7 @@ export function createTalkVoiceCore({
     // T-31-YOKI 3.3: a reply on `auto` follows langOf(its text); a script no voice speaks stays text only (voice-off-lang, no provider call).
     const told = liveSay ? null : langOf(text);
     const reply = told && LANG_TABLE[told] ? { lang: told, voice: LANG_TABLE[told].voice } : null;
-    const { lang, providerId, off } = resolveVoice({ prefs, ownerFlag: owner(), isSay: liveSay, text, reply });
+    const { lang, providerId, off } = resolveVoice({ prefs, ownerFlag: owner(), isSay: liveSay, text, reply, sayLang: liveSay ? liveSayLang(sayId) : null });
     if (off) { logTts(turnId, lang, providerId, reason, 'voice-off-lang'); return { ok: true, mime: 'audio/wav', audios: [], voice: 'none', reason: 'voice-off-lang' }; }
     // KOKORO keeps its streaming; on failure tts-router.js falls back to the free, local Windows voice (never paid).
     if (providerId === 'kokoro') { const e = enTts(); return e ? e.speak({ turnId, text, live }, tHandlerEntry) : NO_VOICE; }

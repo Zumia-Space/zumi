@@ -7,6 +7,9 @@
 // answers with ack(sayId, {spoken, reason}); main never speaks on its own. `lines` is injectable for tests, defaulting
 // to the real pool renderer.
 import { renderLine } from './speech-lines.mjs';
+import { createRequire } from 'node:module';
+
+const { speechSegments } = createRequire(import.meta.url)('./quick-speech.js');
 
 export const TALK_LEVELS = ['off', 'quiet', 'normal', 'chatty'];
 export const TALK_LANGS = ['en', 'vi'];
@@ -16,19 +19,34 @@ const AWAY_SEC = 60;        // system idle that means "away" (same value as toda
 const TYPING_SEC = 2;       // input within 2 s = typing/working right now
 const TYPING_RESUME_SEC = 3; // wait for a >= 3 s pause before speaking
 const HOLD_MAX = 8;         // hold queue cap (plan section 2)
+const GROUP_SPOKEN = 5;     // a group release speaks at most this many items, then "Còn N việc nữa trên màn hình" (anh 25-11)
+const SEGMENT_MAX = 240;    // one spoken line at most; a longer text is split into whole-sentence lines (quick-speech.js speechSegments)
 const REMINDER_RETRIES = 30; // T-31-MAUS A2: a reminder acked busy (a reply is speaking) is re-issued on the next ticks, this many times, then shown as a subtitle
 const AWAY_WELCOME_MS = 15 * MIN;
 const IDLE_LINE_MS = 20 * MIN;   // P6: no line for this long
 const IDLE_BOARD_MS = 30 * MIN;  // P6: no board change for this long
+// J-05 speech-frontdesk (anh 26-11): the app voices the front desk only. A front-desk line covers its task for this long: another line for
+// the same task inside the window is shown, not spoken again, but never a GẤP line or a new ask (CoS ruling 26-11). One named constant.
+export const FRONT_DESK_COVER_MS = 10 * MIN;
+// On the away return, an item under this age is spoken whole; anything older is collapsed into ONE stale line.
+export const STALE_MS = 5 * MIN;
+// The away-return release speaks about a minute at most; the rest joins the stale count. 13 chars/s is the DIAG replay model.
+export const RELEASE_MAX_SEC = 60;
+const SPEECH_CHARS_PER_SEC = 13;
+const RELEASE_MAX_CHARS = RELEASE_MAX_SEC * SPEECH_CHARS_PER_SEC;
 
 /** One row per level (plan section 2): allowed kinds, the P2-P6 gap, the P1 gap and the daily cap. */
+// 'desk' (T-31-DESK, CONTRACT-DESK 4): a front-desk reply or a new board ask, class P1 like ask: Quiet, Normal and Chatty.
 export const LEVELS = {
   off: { classes: [], gapMs: Infinity, p1GapMs: Infinity, cap: 0 },
-  quiet: { classes: ['ask', 'step'], gapMs: 10 * MIN, p1GapMs: 2 * MIN, cap: 15 },
+  quiet: { classes: ['ask', 'desk', 'step'], gapMs: 10 * MIN, p1GapMs: 2 * MIN, cap: 15 },
   // 'watch' (T-31 alpha.12): a read-only watcher finding, class P3 like progress (PLAN-ZUMI-WATCH v1 2.2): Normal + Chatty.
-  normal: { classes: ['ask', 'step', 'progress', 'morning', 'welcome', 'checkin', 'event', 'watch'], gapMs: 3 * MIN, p1GapMs: 60_000, cap: 60 },
-  chatty: { classes: ['ask', 'step', 'progress', 'morning', 'welcome', 'checkin', 'event', 'idle', 'watch'], gapMs: 60_000, p1GapMs: 60_000, cap: 150 },
+  normal: { classes: ['ask', 'desk', 'step', 'progress', 'morning', 'welcome', 'checkin', 'event', 'watch'], gapMs: 3 * MIN, p1GapMs: 60_000, cap: 60 },
+  chatty: { classes: ['ask', 'desk', 'step', 'progress', 'morning', 'welcome', 'checkin', 'event', 'idle', 'watch'], gapMs: 60_000, p1GapMs: 60_000, cap: 150 },
 };
+// P1 kinds: a subtitle under mute, the cap and quiet hours; held (never dropped) while away, typing or inside the gap.
+const P1_KINDS = new Set(['ask', 'desk']);
+const isP1 = (kind) => P1_KINDS.has(kind);
 
 // Fable review item 7: spoken 12:00/16:00 summaries, Normal + Chatty only, on by default. 24-hour window ids; the
 // line pool spells each one out per language (the sanitiser strips the ':' from a literal 12:00).
@@ -123,18 +141,19 @@ export function migrateTalkLevel(settings) {
 
 /**
  * The board adapter (plan section 2): one hud-host reaction -> the scheduler line it should become, or null.
- *   a waiting ask -> ask | a finished step -> step(done, with the PREVIOUS step label) | blocked -> step(blocked)
- *   | a step change -> progress (a batch of several -> {n}) | plain activity with no step change -> null.
- * Pure, so scripts/check-talk-mode.mjs pins the mapping; main.js only enqueues the result.
+ *   a waiting ask -> ask (not with the desk on: the desk line announces that ask once) | anything else -> null.
+ * T-31-DESK (owner A1, 23-11; CONTRACT-DESK 4): a finished step and a step change are no longer spoken or shown one by
+ * one; the HUD list and Brain still show every step change.
+ * Pure, so scripts/check-talk-mode.mjs pins the mapping; the hosts only enqueue the result.
  * @param {object} r a hud-host reaction ({source, state, title, step, doneStep, stepChanged, batchCount, askKey})
- * @returns {{kind: 'ask'|'step'|'progress', payload: object}|null}
+ * @param {{desk?: boolean}} [o]  desk: the owner build's desk speaks board asks, so the template ask line gives way
+ * @returns {{kind: 'ask', payload: object}|null}
  */
-export function lineFromReaction(r) {
+export function lineFromReaction(r, { desk = false } = {}) {
   if (!r || typeof r !== 'object') return null;
-  if (r.source === 'waiting') return { kind: 'ask', payload: { key: r.askKey, title: r.title, step: r.step } };
-  if (r.state === 'done') return { kind: 'step', payload: { outcome: 'done', title: r.title, step: r.doneStep } };
-  if (r.state === 'blocked') return { kind: 'step', payload: { outcome: 'blocked', title: r.title, step: r.step } };
-  if (r.stepChanged) return { kind: 'progress', payload: r.batchCount > 1 ? { n: r.batchCount } : { title: r.title, step: r.step } };
+  if (r.source === 'waiting') return desk ? null : { kind: 'ask', payload: { key: r.askKey, title: r.title, step: r.step } };
+  // J-05 hoi-thu-bao (SPEC-rev2 4.2): a reaction fires on ANY row write, so it never speaks a step's state. The park and stuck lines come
+  // from hud-feed.mjs statusLines (agent-core.mjs, once per transition); a `blocked` reaction maps to nothing.
   return null;
 }
 
@@ -153,6 +172,26 @@ export function inQuietHours(q, at = Date.now()) {
 const localDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const idleOf = (sig) => (typeof sig?.idleSec === 'number' && Number.isFinite(sig.idleSec) ? sig.idleSec : null);
 const askKeyOf = (payload) => payload?.key || payload?.id || `ask:${payload?.title || ''}`;
+// A desk line is keyed by its DeskItem key, never by title, so two desk lines never collide (CONTRACT-DESK 4).
+const p1KeyOf = (kind, payload) => (kind === 'desk' ? `desk:${payload?.key || ''}` : askKeyOf(payload));
+
+// ---- J-05 speech-frontdesk: WHICH lines may be voiced (anh 26-11) ----
+// The app speaks the front desk, an ask (once) and anything tagged GẤP. A CoS/lane progress note and a park/stuck status line are
+// text-only on screen. `item` is desk-feed's kind ('reply' | 'note' | 'ask'); a status line carries `statusKey`.
+const URGENT_TAG = /\[GẤP\]/iu;
+const isUrgent = (p) => !!p && (p.urgent === true || String(p.tag || '').toUpperCase() === 'GẤP'
+  || URGENT_TAG.test(String(p.title || '')) || URGENT_TAG.test(String(p.say || '')) || URGENT_TAG.test(String(p.text || '')));
+const itemKindOf = (p) => (p?.statusKey ? 'status' : p?.item || (p?.note ? 'note' : 'reply'));
+const isFrontDesk = (kind, p) => kind === 'desk' && itemKindOf(p) === 'reply' && !p?.note;
+/** True when this line may reach TTS at all (the level/mute/cap/quiet gates are applied separately). */
+function isSpeakable(kind, payload) {
+  if (isUrgent(payload)) return true; // GẤP is spoken even when its base class is text-only
+  if (kind === 'ask') return true;    // spoken once; re-surfaces are handled in emitLine
+  if (kind === 'desk') return !(payload?.note || payload?.statusKey || itemKindOf(payload) === 'note');
+  if (kind === 'step' || kind === 'progress') return false; // CoS/lane progress and park/stuck: text-only
+  return true;
+}
+
 
 /**
  * The scheduler.
@@ -167,8 +206,11 @@ const askKeyOf = (payload) => payload?.key || payload?.id || `ask:${payload?.tit
  * @param {() => number[]} [o.checkinHours]  T-31 alpha.12: the rhythm core's check-in hours (0-23); absent = 12:00/16:00
  * @param {(said: {t: number, sayId: string, kind: string, key: string, text: string}) => void} [o.onSaid]
  *   T-31 alpha.12: called once per line the renderer acked as shown/spoken (said.jsonl + the rhythm's nudge.said)
+ * @param {(done: {statusKey: string, kind: string, spoken: boolean}) => void} [o.onDone]
+ *   J-05 hoi-thu-bao: a status line (payload.statusKey) the renderer delivered, spoken or as a subtitle (any ack but 'busy'); agent-core
+ *   stores its transition key so it is never said again
  */
-export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({}), now = Date.now, emit = () => {}, log = () => {}, lines = renderLine, checkinHours = null, onSaid = null, address = null } = {}) {
+export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({}), now = Date.now, emit = () => {}, log = () => {}, lines = renderLine, checkinHours = null, onSaid = null, onDone = null, address = null } = {}) {
   const prefsOf = typeof prefs === 'function' ? prefs : () => prefs || {};
   const pNow = () => talkPrefs(prefsOf(), now());
   const sigOf = () => { try { return signals() || {}; } catch { return {}; } };
@@ -181,8 +223,11 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
   let dayKey = localDay(now());
   let dayCount = 0;
   let held = [];          // { key, kind, payload, at, deadline|null, typing }
+  let heldDropped = 0;    // P1 lines the hold cap dropped since the last group release (counted in its "Có N việc mới")
   let reminderRetry = []; // T-31-MAUS A2: reminder payloads the renderer answered busy for; re-issued by tick()
   const live = new Map(); // sayId -> { kind, payload, prevEmitAt, prevDayCount }
+  const spokenAsks = new Set(); // an ask is spoken once; a daily re-surface is text-only (J-05 speech-frontdesk 4)
+  const frontDeskCover = new Map(); // task_id -> the board time of the last voiced front-desk reply (J-05 speech-frontdesk 3)
   let awaySince = null;
   let awayDigest = { updates: 0, asks: 0 };
   let awayAskKeys = new Set();
@@ -216,26 +261,56 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
 
   function emitLine(kind, payload, voice) {
     const p = pNow();
-    const line = lines(kind, payload, p.talkVoiceLang, address ? address() : undefined);
+    // A desk line is always Vietnamese (the board is): it is rendered and voiced as 'vi' whatever talkVoiceLang is. A group line around desk
+    // lines follows them (payload.lang 'vi'), so one release is one language.
+    const lang = kind === 'desk' || payload?.lang === 'vi' ? 'vi' : p.talkVoiceLang;
+    const line = lines(kind, payload, lang, address ? address() : undefined);
     if (!line || (!line.speak && !line.show)) return null;
-    const sayId = `say-${++seq}-${now().toString(36)}`;
-    const canVoice = !!(voice && line.speak);
-    const item = {
-      sayId, kind,
-      // text is what TTS may speak; an empty text means "subtitle only" (see the F4 no-safe-variant case).
-      text: line.speak,
-      show: line.show || line.speak,
-      voice: canVoice,
-      lang: p.talkVoiceLang,
-      mood: line.mood ?? null,
-    };
-    // A renderer reload/crash may leave ids un-acked; keep the live set bounded so an old id cannot stay voice-authorized.
-    if (live.size >= 32) live.delete(live.keys().next().value);
-    live.set(sayId, { kind, payload, key: line.key, voice: canVoice, text: item.show, prevEmitAt: lastEmitAt, prevDayCount: dayCount });
-    dayCount++;
-    lastEmitAt = now();
-    emit(item);
-    return { sayId, key: line.key, voice: canVoice, text: item.text };
+    const askK = kind === 'ask' || (kind === 'desk' && itemKindOf(payload) === 'ask') ? p1KeyOf(kind, payload) : null;
+    const taskId = payload?.task_id != null ? String(payload.task_id) : '';
+    const boardAt = Date.parse(payload?.at);
+    let canVoice = !!(voice && line.speak && isSpeakable(kind, payload));
+    if (canVoice) {
+      // Rule 4: an ask is spoken once when first posted; a daily re-surface (or any later offer) is text-only.
+      if (askK && (spokenAsks.has(askK) || payload?.resurface === true)) canVoice = false;
+      // Rule 3: anything for a task a front-desk line already covered within FRONT_DESK_COVER_MS is not spoken again, except a GẤP line and
+      // a new ask (CoS ruling 26-11, anh's spec: asks are spoken once, GẤP always; a re-surfaced ask is already text-only by rule 4).
+      if (canVoice && taskId && !isFrontDesk(kind, payload) && !askK && !isUrgent(payload)) {
+        const c = frontDeskCover.get(taskId);
+        if (c != null && now() - c < FRONT_DESK_COVER_MS) canVoice = false;
+      }
+    }
+    if (canVoice) {
+      if (askK) spokenAsks.add(askK);
+      if (taskId && isFrontDesk(kind, payload)) frontDeskCover.set(taskId, Number.isFinite(boardAt) ? boardAt : now());
+    }
+    // T-31-DESK speech cut (anh 25-11): a long spoken text goes out as consecutive whole-sentence lines (each <= SEGMENT_MAX), queued in order
+    // by the renderer; it is never cut. A segment the renderer hands back busy is re-held from that segment on (payload.part).
+    const parts = line.speak && line.speak.length > SEGMENT_MAX ? speechSegments(line.speak, SEGMENT_MAX) : [line.speak];
+    const from = Math.min(Math.max(0, Number(payload?.part) || 0), parts.length - 1);
+    let first = null;
+    for (let i = from; i < parts.length; i++) {
+      const sayId = `say-${++seq}-${now().toString(36)}`;
+      const whole = parts.length === 1;
+      const item = {
+        sayId, kind,
+        // text is what TTS may speak; an empty text means "subtitle only" (see the F4 no-safe-variant case).
+        text: parts[i],
+        show: whole ? (line.show || line.speak) : parts[i],
+        voice: canVoice,
+        lang,
+        mood: i === from ? line.mood ?? null : null,
+      };
+      // A renderer reload/crash may leave ids un-acked; keep the live set bounded so an old id cannot stay voice-authorized.
+      if (live.size >= 32) live.delete(live.keys().next().value);
+      // SF-1: said.jsonl gets what a desk line spoke (masked; the fixed line for a client item), never its raw say.
+      live.set(sayId, { kind, payload: whole ? payload : { ...payload, part: i }, key: line.key, voice: canVoice, lang, text: kind === 'desk' ? item.text : item.show, prevEmitAt: lastEmitAt, prevDayCount: dayCount });
+      dayCount++;
+      lastEmitAt = now();
+      emit(item);
+      if (!first) first = { sayId, key: line.key, voice: canVoice, text: item.text };
+    }
+    return first;
   }
 
   const issue = (kind, payload, voice, reason) => {
@@ -245,11 +320,12 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
   };
 
   function hold(kind, payload, { typing = false, deadline = null } = {}) {
-    const key = kind === 'ask' ? askKeyOf(payload) : `${kind}:${payload?.title || payload?.event || ''}`;
+    const key = payload?.statusKey ? `status:${payload.statusKey}` : isP1(kind) ? p1KeyOf(kind, payload) : `${kind}:${payload?.title || payload?.event || ''}`;
     const at = now();
-    const existing = held.findIndex((h) => h.kind === 'ask' && kind === 'ask' && h.key === key);
+    // A status line is re-offered on every poll until it is delivered (agent-core.mjs), so it is deduped by its key in any kind.
+    const existing = held.findIndex((h) => (isP1(h.kind) || payload?.statusKey) && h.kind === kind && h.key === key);
     if (existing >= 0) { held[existing] = { key, kind, payload, at, deadline, typing }; return { action: 'hold', reason: 'deduped', key }; }
-    if (held.length >= HOLD_MAX) held.shift(); // cap: drop the oldest held line
+    if (held.length >= HOLD_MAX) { const gone = held.shift(); if (isP1(gone.kind)) heldDropped++; } // cap: drop the oldest held line (counted in the next group)
     held.push({ key, kind, payload, at, deadline, typing });
     return { action: 'hold', reason: 'held', key };
   }
@@ -269,13 +345,21 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
     return { away: false, returned: false, awayMs: 0, digest: null };
   }
 
-  /** Several P1 lines released together merge into one "N things are waiting" line (plan section 2). */
-  function emitAskGroup(list, voice, reason) {
-    if (!list.length) return;
-    if (list.length === 1) { issue('ask', list[0].payload, voice, reason); return; }
-    // A code-only title sanitises to ''; fall back to the generic line instead of rendering "First ." .
-    const first = list.find((h) => h.payload?.title);
-    issue('ask', first ? { n: list.length, title: first.payload.title } : {}, voice, reason);
+  /** Several P1 lines (ask and desk, notes included) released together (T-31-DESK speech cut, anh 25-11: "anh must hear every item"):
+   *  "Có N việc mới." first, then each item's OWN line in arrival order (at most GROUP_SPOKEN), then "Còn N việc nữa trên màn hình." for the
+   *  rest. The renderer queues them (say.js), so one voice at a time; nothing is merged into a "{n} việc, đầu tiên là {title}" summary.
+   *  N counts the P1 lines the hold cap dropped since the last release, so the count is what reached the board. */
+  function emitAskGroup(all, voice, reason) {
+    if (!all.length) return;
+    const extra = heldDropped;
+    heldDropped = 0;
+    if (all.length === 1 && !extra) { issue(all[0].kind, all[0].payload, voice, reason); return; }
+    const n = all.length + extra;
+    const lang = all.some((h) => h.kind === 'desk') ? 'vi' : undefined;
+    issue('group', { n, lang }, voice, reason);
+    const spoken = all.slice(0, GROUP_SPOKEN);
+    for (const h of spoken) issue(h.kind, h.payload, voice, reason);
+    if (n > spoken.length) issue('group', { n: n - spoken.length, more: true, lang }, voice, reason);
   }
 
   function flushHeld(sig, t, { ignoreGap = false } = {}) {
@@ -290,25 +374,27 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
     for (const h of held) {
       if (p.talkLevel === 'off') continue;                          // 1 level off -> drop
       if (isMuted()) {                                              // 2 mute -> P1 subtitle, rest drop
-        if (h.kind === 'ask') askSub.push(h);
+        if (isP1(h.kind)) askSub.push(h);
         continue;
       }
       if (!lv.classes.includes(h.kind)) continue;                   // 3 class
       if (dayCount >= lv.cap) {                                     // 4 cap -> P1 subtitle, rest drop
-        if (h.kind === 'ask') askSub.push(h);
+        if (isP1(h.kind)) askSub.push(h);
         continue;
       }
       if (quiet) {                                                  // 5 quiet hours
-        if (h.kind === 'ask') { if (!p.talkAsksBreakQuiet) { askSub.push(h); continue; } }
+        // P5: a progress note is not a decision: talkAsksBreakQuiet never voices it in quiet hours.
+        if (isP1(h.kind)) { if (!p.talkAsksBreakQuiet || h.payload?.note) { askSub.push(h); continue; } }
         else if (h.kind === 'step') { issue('step', h.payload, false, 'quiet_hours'); continue; }
         else continue;
       }
-      if (hidden && h.kind !== 'ask') continue;                     // 6 window hidden -> P1 only
+      if (hidden && !isP1(h.kind)) continue;                        // 6 window hidden -> P1 only
       if (h.typing && idle != null && idle < TYPING_RESUME_SEC) { keep.push(h); continue; } // 8 typing pause
-      const gap = h.kind === 'ask' ? lv.p1GapMs : lv.gapMs;         // 9 gap
-      if (!ignoreGap && t - lastEmitAt < gap) { if (h.kind === 'ask') { keep.push(h); continue; } continue; }
-      if (h.kind === 'ask') askVoice.push(h);
-      else issue(h.kind, h.payload, true, 'released');
+      const gap = isP1(h.kind) ? lv.p1GapMs : lv.gapMs;             // 9 gap
+      if (!ignoreGap && t - lastEmitAt < gap) { if (isP1(h.kind)) { keep.push(h); continue; } continue; }
+      if (isP1(h.kind)) {
+        if (isSpeakable(h.kind, h.payload)) askVoice.push(h); else askSub.push(h);
+      } else issue(h.kind, h.payload, isSpeakable(h.kind, h.payload), 'released');
     }
     emitAskGroup(askSub, false, 'held_subtitle');
     emitAskGroup(askVoice, true, 'released');
@@ -319,11 +405,51 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
     held = held.filter((h) => !(h.deadline != null && t >= h.deadline));
   }
 
+  /** J-05 speech-frontdesk 5: on the away return the front desk speaks asks/GẤP first and whole, then items under STALE_MS whole, then ONE
+   *  "Có N tin cũ" line for the rest; the release stays about a minute. Notes/status lines are shown (subtitle), never voiced. */
+  function releaseOnReturn(items, sig, t) {
+    const p = pNow();
+    const lv = LEVELS[p.talkLevel] || LEVELS.off;
+    const muted = isMuted();
+    const quiet = inQuietHours(p.talkQuietHours, t);
+    const hidden = sig.windowVisible === false;
+    const showable = (h) => p.talkLevel !== 'off' && !muted && lv.classes.includes(h.kind) && !(hidden && !isP1(h.kind));
+    const voiceable = (h) => showable(h) && dayCount < lv.cap && isSpeakable(h.kind, h.payload)
+      && (!quiet || (isP1(h.kind) && p.talkAsksBreakQuiet && !h.payload?.note));
+    const boardTime = (h) => { const v = Date.parse(h.payload?.at); return Number.isFinite(v) ? v : h.at; };
+    const urgent = []; const fresh = []; const stale = []; const subs = [];
+    for (const h of items) {
+      if (!showable(h)) continue;
+      if (!isSpeakable(h.kind, h.payload)) { subs.push(h); continue; }
+      if (h.kind === 'ask' || itemKindOf(h.payload) === 'ask' || isUrgent(h.payload)) urgent.push(h);
+      else if (t - boardTime(h) < STALE_MS) fresh.push(h);
+      else stale.push(h);
+    }
+    const lang = items.some((h) => h.kind === 'desk') ? 'vi' : p.talkVoiceLang;
+    const lineOf = (h) => lines(h.kind, h.payload, h.kind === 'desk' ? 'vi' : lang, address ? address() : undefined);
+    let budget = RELEASE_MAX_CHARS;
+    const whole = (h, force) => {
+      const v = voiceable(h);
+      const n = [...((v ? lineOf(h)?.speak : lineOf(h)?.show) || '')].length;
+      if (v && !force && n > budget) { stale.push(h); return; } // over budget: joins the N, never read in part
+      issue(h.kind, h.payload, v, 'away_return');
+      if (v) budget -= n;
+    };
+    for (const h of urgent) whole(h, true); // asks/GẤP first and whole
+    for (const h of fresh) whole(h, false);
+    if (stale.length) {
+      const v = p.talkLevel !== 'off' && !muted && dayCount < lv.cap && (!quiet || p.talkAsksBreakQuiet === true);
+      issue('group', { n: stale.length, stale: true, lang }, v, 'away_stale');
+    }
+    for (const h of subs) issue(h.kind, h.payload, false, 'away_subtitle');
+  }
+
   function handleAwayReturn(ret, sig, t) {
     // On return, only P1 survives (plan section 2): typing-held P2-P6 are dropped.
-    held = held.filter((h) => h.kind === 'ask');
+    held = held.filter((h) => isP1(h.kind));
     if (ret.awayMs >= AWAY_WELCOME_MS) gate('welcome', { u: ret.digest.updates, a: ret.digest.asks }, sig, t);
-    flushHeld(sig, t, { ignoreGap: true });
+    releaseOnReturn(held, sig, t);
+    held = [];
   }
 
   function maybeMorning(sig, t) {
@@ -394,33 +520,34 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
   function gate(kind, payload, sig, t) {
     const p = pNow();
     rollover();
-    if (kind === 'ask' || kind === 'step' || kind === 'progress') {
+    if (kind === 'ask' || kind === 'desk' || kind === 'step' || kind === 'progress') {
       lastBoardAt = t;
-      if (payload?.title || payload?.step) lastBoard = { title: payload.title || '', step: payload.step || '' };
+      // A desk line has no step, so it never feeds the idle "still on step" line.
+      if (kind !== 'desk' && (payload?.title || payload?.step)) lastBoard = { title: payload.title || '', step: payload.step || '' };
     }
     const lv = LEVELS[p.talkLevel] || LEVELS.off;
     if (p.talkLevel === 'off') return { action: 'drop', reason: 'level_off' };
-    if (isMuted()) return kind === 'ask' ? issue('ask', payload, false, 'muted') : { action: 'drop', reason: 'muted' };
+    if (isMuted()) return isP1(kind) ? issue(kind, payload, false, 'muted') : { action: 'drop', reason: 'muted' };
     if (!lv.classes.includes(kind)) return { action: 'drop', reason: 'class_not_allowed' };
-    if (dayCount >= lv.cap) return kind === 'ask' ? issue('ask', payload, false, 'daily_cap') : { action: 'drop', reason: 'daily_cap' };
+    if (dayCount >= lv.cap) return isP1(kind) ? issue(kind, payload, false, 'daily_cap') : { action: 'drop', reason: 'daily_cap' };
     if (inQuietHours(p.talkQuietHours, t)) {
-      if (kind === 'ask') { if (!p.talkAsksBreakQuiet) return issue('ask', payload, false, 'quiet_hours'); }
+      if (isP1(kind)) { if (!p.talkAsksBreakQuiet || payload?.note) return issue(kind, payload, false, 'quiet_hours'); }
       else if (kind === 'step') return issue('step', payload, false, 'quiet_hours');
       else return { action: 'drop', reason: 'quiet_hours' };
     }
-    if (sig.windowVisible === false && kind !== 'ask') return { action: 'drop', reason: 'window_hidden' };
+    if (sig.windowVisible === false && !isP1(kind)) return { action: 'drop', reason: 'window_hidden' };
     const idle = idleOf(sig);
     if (idle != null && idle >= AWAY_SEC) {
       if (kind === 'ask') { awayAskKeys.add(askKeyOf(payload)); awayDigest.asks = awayAskKeys.size; return hold('ask', payload); }
-      awayDigest.updates++;
-      return { action: 'drop', reason: 'away' };
+      awayDigest.updates++; // a desk line is news while he was away: counted, and held for his return
+      return kind === 'desk' ? hold('desk', payload) : { action: 'drop', reason: 'away' };
     }
     if (idle != null && idle < TYPING_SEC) {
-      const deadline = kind === 'ask' ? null : kind === 'step' ? t + 10 * MIN : t + 45_000;
+      const deadline = isP1(kind) ? null : kind === 'step' ? t + 10 * MIN : t + 45_000;
       return hold(kind, payload, { typing: true, deadline });
     }
-    const gap = kind === 'ask' ? lv.p1GapMs : lv.gapMs;
-    if (t - lastEmitAt < gap) return kind === 'ask' ? hold('ask', payload) : { action: 'drop', reason: 'gap' };
+    const gap = isP1(kind) ? lv.p1GapMs : lv.gapMs;
+    if (t - lastEmitAt < gap) return isP1(kind) ? hold(kind, payload) : { action: 'drop', reason: 'gap' };
     return issue(kind, payload, true, 'ok');
   }
 
@@ -448,8 +575,12 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
     }
   }
 
+  /** A status line already held or awaiting its ack: the next poll's offer of the same transition is not a second line. */
+  const statusPending = (k) => held.some((h) => h.payload?.statusKey === k) || [...live.values()].some((r) => r.payload?.statusKey === k);
+
   function enqueue(kind, payload = {}) {
     if (kind === 'reminder') return gateReminder(payload);
+    if (payload?.statusKey && statusPending(payload.statusKey)) return { action: 'drop', reason: 'pending' };
     rollover();
     const t = now();
     const sig = sigOf();
@@ -485,12 +616,15 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
         reminderRetry.push({ ...rec.payload, tries: (rec.payload.tries || 0) + 1 });
         return { action: 'hold', reason: 'busy' };
       }
-      if (rec.kind === 'ask') {
+      if (isP1(rec.kind)) {
         dayCount = rec.prevDayCount; lastEmitAt = rec.prevEmitAt; // not spoken: give the slot back
-        hold('ask', rec.payload);
-        return { action: 'hold', reason: 'busy', key: askKeyOf(rec.payload) };
+        hold(rec.kind, rec.payload);
+        return { action: 'hold', reason: 'busy', key: p1KeyOf(rec.kind, rec.payload) };
       }
       return { action: 'drop', reason: 'busy' };
+    }
+    if (rec.payload?.statusKey && typeof onDone === 'function') {
+      try { onDone({ statusKey: rec.payload.statusKey, kind: rec.kind, spoken: spoken !== false }); } catch (e) { log(`onDone failed: ${(e && e.message) || e}`); }
     }
     if (spoken !== false && typeof onSaid === 'function') {
       try { onSaid({ t: now(), sayId: id, kind: rec.kind, key: rec.key, text: rec.text || '' }); } catch (e) { log(`onSaid failed: ${(e && e.message) || e}`); }
@@ -522,6 +656,8 @@ export function createSpeechScheduler({ prefs = () => ({}), signals = () => ({})
     ack,
     // Only a voice-authorized id may skip the reply-side voice gate (plan F3); subtitle-only ids must never pass it.
     isLive: (sayId) => { const rec = live.get(String(sayId)); return !!rec && rec.voice === true; },
+    // The language a voice-authorized line was issued in (a desk line is always 'vi'); null for any other id.
+    liveLang: (sayId) => { const rec = live.get(String(sayId)); return rec && rec.voice === true ? rec.lang : null; },
     mute: (untilMs = null) => {
       const n = untilMs == null ? null : Number(untilMs);
       muteState = { until: n == null || Number.isFinite(n) ? n : null };

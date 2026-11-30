@@ -13,7 +13,7 @@ export const STAGE_CANVAS = Object.freeze({ '1366x768': [1290, 655], '1920x1080'
 /** A task row in the shape of a hud:feed row (src/main/hud-feed.mjs). Worst case for width: the longest state word, long title and labels. */
 export const LEGIBLE_FIXTURE = Object.freeze({
   id: 'T-LEG', title: 'Render the float demo video for the owner review', status: 'working', step: 'Check the framing of the hero shot in the wide view',
-  stepId: 's19', stepState: 'waiting', doneCount: 19, stepTotal: 37, steps: [],
+  stepId: 's19', stepState: 'waiting', doneCount: 19, stepTotal: 37, progress: { done: 19, total: 37 }, steps: [],
   log: [{ label: 'Receive the report', from: 'active', to: 'done' }, { label: 'Find the memory', from: 'active', to: 'done' }, { label: 'Open the browser', from: 'active', to: 'done' }],
 });
 

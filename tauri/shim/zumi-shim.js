@@ -261,12 +261,22 @@
   })();
 
   window.zumi = {
+    "acc": {
+      "log": function (limit) { return $invoke("acc.log", [limit]); },
+      "open": function (set) { return $invoke("acc.open", [set]); },
+      "openView": function (set) { return $invoke("acc.openView", [set]); },
+      "sets": function () { return $invoke("acc.sets", []); }
+    },
     "agent": {
       "confirm": function (id, allow) { return $invoke("agent.confirm", [id, allow]); },
       "onEvent": function (cb) { return $subscribe("agent:event", function (p) { cb(p); }); },
       "start": function (sentence) { return $invoke("agent.start", [sentence]); },
       "status": function (a0) { return $invoke("agent.status", [a0]); },
       "stop": function (a0) { return $invoke("agent.stop", [a0]); }
+    },
+    "agentSkills": {
+      "read": function () { return $invoke("agentSkills.read", []); },
+      "redo": function (input) { return $invoke("agentSkills.redo", [input]); }
     },
     "ai": {
       "openKeyPage": function () { return $invoke("ai.openKeyPage", []); },
@@ -301,6 +311,13 @@
       "status": function () { return $invoke("brainKey.status", []); },
       "test": function () { return $invoke("brainKey.test", []); }
     },
+    "cards": {
+      "answer": function (id, answer) { return $invoke("cards.answer", [id, answer]); },
+      "dismiss": function (id) { return $invoke("cards.dismiss", [id]); },
+      "list": function (a0) { return $invoke("cards.list", [a0]); },
+      "onChange": function (cb) { return $subscribe("cards:change", function (p) { cb(p); }); },
+      "snooze": function (id, preset) { return $invoke("cards.snooze", [id, preset]); }
+    },
     "chairs": {
       "list": function () { return $invoke("chairs.list", []); },
       "select": function (id) { return $invoke("chairs.select", [id]); }
@@ -322,6 +339,11 @@
       "finish": function (report) { return $invoke("demo.finish", [report]); },
       "info": function () { return $invoke("demo.info", []); },
       "log": function (msg) { $invoke("demo.log", [msg]).catch(function () {}); }
+    },
+    "desk": {
+      "askback": function (input) { return $invoke("desk.askback", [input]); },
+      "list": function () { return $invoke("desk.list", []); },
+      "onChange": function (cb) { return $subscribe("desk:change", function (p) { cb(p); }); }
     },
     "gcache": {
       "load": function () { return $invoke("gcache.load", []); },
@@ -350,12 +372,20 @@
     },
     "memory": {
       "add": function (text, a1) { return $invoke("memory.add", [text, a1]); },
+      "archived": function () { return $invoke("memory.archived", []); },
       "delete": function (id) { return $invoke("memory.delete", [id]); },
       "exportFile": function () { return $invoke("memory.exportFile", []); },
       "journal": function (a0) { return $invoke("memory.journal", [a0]); },
       "list": function (query) { return $invoke("memory.list", [query]); },
       "setEnabled": function (on) { return $invoke("memory.setEnabled", [on]); },
       "status": function () { return $invoke("memory.status", []); },
+      "tidy": {
+        "run": function () { return $invoke("memory.tidy.run", []); },
+        "set": function (patch) { return $invoke("memory.tidy.set", [patch]); },
+        "status": function () { return $invoke("memory.tidy.status", []); },
+        "undo": function (run) { return $invoke("memory.tidy.undo", [run]); }
+      },
+      "unarchive": function (aid) { return $invoke("memory.unarchive", [aid]); },
       "undo": function (rowId) { return $invoke("memory.undo", [rowId]); },
       "update": function (id, text) { return $invoke("memory.update", [id, text]); }
     },

@@ -4866,7 +4866,7 @@ dependencies = [
 
 [[package]]
 name = "zumi-preview"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",

@@ -28,6 +28,8 @@ pub enum Cap {
     Reminder,
     /// R3: a tool of an MCP server the user added (`mcp_http.rs`).
     McpCall,
+    /// L4: `ask.user`, a question to the person on a card (`ask_user.rs`).
+    AskUser,
 }
 
 impl Cap {
@@ -38,6 +40,7 @@ impl Cap {
             Cap::HandsAct => "hands.act",
             Cap::Reminder => "reminder.add",
             Cap::McpCall => "mcp.call",
+            Cap::AskUser => "ask.user",
         }
     }
 }
@@ -131,6 +134,10 @@ pub trait Tool {
     fn can_confirm_tainted(&self) -> bool {
         false
     }
+    /// L4: whether this call's result ends the run (`ask.user`). The loop stops right after the call; nothing else of the batch runs.
+    fn ends_run(&self, _result: &ToolResult) -> Option<StopReason> {
+        None
+    }
 }
 
 /// Where audit lines go. `zumi_audit::Audit` is the production sink; a failing sink is how the tests show that an
@@ -193,6 +200,8 @@ pub struct ToolGate {
     spent_usd: f64,
     step: u32,
     journal: Vec<JournalEntry>,
+    /// L4: set by a call whose tool ends the run; the loop takes it after the call.
+    stop_after: Option<StopReason>,
 }
 
 /// The same normal form for trusted text and arguments: lower case, `\` as `/`, runs of white space as one space.
@@ -265,7 +274,7 @@ impl ToolGate {
         // A tool with its own schema is an MCP tool: its name, description and schema were written by the server and go to the
         // model before anything runs, so a task that has one starts tainted (the first call is already grounded-checked).
         let tainted_seen = tools.iter().any(|t| t.raw_schema().is_some());
-        ToolGate { cfg, tools, audit, trusted_norm, trusted_tokens, typed: String::new(), tainted_seen, taint_rule_fired: false, spent_usd: 0.0, step: 0, journal: Vec::new() }
+        ToolGate { cfg, tools, audit, trusted_norm, trusted_tokens, typed: String::new(), tainted_seen, taint_rule_fired: false, spent_usd: 0.0, step: 0, journal: Vec::new(), stop_after: None }
     }
 
     /// Every call of this task so far, refused ones too, in order.
@@ -516,6 +525,10 @@ impl ToolDoor for ToolGate {
         self.journal.push(JournalEntry { name: call.name.clone(), args: call.args.clone(), ok: result.ok, error: result.error.clone() });
         result
     }
+
+    fn take_stop(&mut self) -> Option<StopReason> {
+        self.stop_after.take()
+    }
 }
 
 impl ToolGate {
@@ -598,6 +611,7 @@ impl ToolGate {
         if self.tools[i].spec().taints {
             self.tainted_seen = true;
         }
+        self.stop_after = self.tools[i].ends_run(&result);
         if result.ok {
             match call.name.as_str() {
                 "hands.launch" => self.typed.clear(),

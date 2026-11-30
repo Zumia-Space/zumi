@@ -16,6 +16,7 @@
         "lane": "string",
         "log": [],
         "now": "string",
+        "progress": "null",
         "refs": [
           {
             "kind": "string",
@@ -48,6 +49,7 @@
         "id": "string",
         "key": "string",
         "kind": "string",
+        "label": "string",
         "options": [
           {
             "key": "string",
@@ -73,5 +75,6 @@
     "waitingCount": "number"
   },
   "reaction": "null",
-  "style": "string"
+  "style": "string",
+  "watch": []
 }

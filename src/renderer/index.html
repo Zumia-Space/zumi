@@ -30,6 +30,11 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7 14h4M7 17h7"/></svg>
         <span data-i18n="content.title">Content</span>
       </button>
+      <!-- ACC-01 T16: owner build only. Hidden here; acc.js shows it (and writes its label) when app:info.ownerAdmin is true and the host has the acc bridge. -->
+      <button class="tab" data-tab="acc" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.8-3 3-4.6 5.5-4.6s4.7 1.6 5.5 4.6"/><circle cx="16.5" cy="9" r="2.4"/><path d="M15.6 14.1c2.4-.3 4.3 1.1 5 3.9"/></svg>
+        <span></span>
+      </button>
       <button class="tab" data-tab="market" title="Marketplace" data-i18n-title="market.title">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/><path d="M5.5 12.5V20h13v-7.5"/><path d="M10 20v-4h4v4"/></svg>
         <span data-i18n="market.title">Marketplace</span>
@@ -226,6 +231,8 @@
            Card order follows the mock: Account, AI brain, Models by role, Voice, Privacy & PIN, Usage, Room, Developer. -->
       <!-- CT-01 Content tab (owner build only): content.js builds the inside (week grid, list, today queue, detail). -->
       <section id="tab-content" class="panel" aria-labelledby="content-title"></section>
+      <!-- ACC-01 T16 nick-sets panel (owner build only): acc.js builds the inside (set cards, Mở, the open log). -->
+      <section id="tab-acc" class="panel" aria-labelledby="acc-title"></section>
 
       <section id="tab-market" class="panel">
         <header class="toolbar">
@@ -637,6 +644,11 @@
                 <div class="lbl"><div class="k" data-i18n="settings.version">Version</div></div>
                 <div class="ctl"><span id="about-version"></span></div>
               </div>
+              <!-- Hidden unless the room list carries a credit line (an official build's room-credits.txt, CoS ruling 1); filled by app.js. -->
+              <div class="srow" id="about-credits-row" hidden>
+                <div class="lbl"><div class="k" data-i18n="settings.credits">Credits</div></div>
+                <div class="ctl"><span id="about-credits"></span></div>
+              </div>
               <!-- Hidden until zumi.update.status() says this build has an updater (update-ui.js). -->
               <div class="srow" id="update-check-row" hidden>
                 <div class="lbl"><div class="k" data-i18n="update.check">Check for updates</div><div class="d" id="update-check-note" aria-live="polite"></div></div>
@@ -681,6 +693,14 @@
               </label>
               <p id="mem-where" class="note"></p>
               <p id="mem-note" class="note" aria-live="polite"></p>
+              <!-- T-31 alpha.16 L2: the nightly tidy-up, next to the Memory switch. Hidden until the host has zumi.memory.tidy (memory-settings.js). -->
+              <div id="mem-tidy-row" hidden>
+                <label class="srow">
+                  <span class="lbl"><span class="k" data-i18n="settings.mem.tidyK">Tidy memory at night</span><span class="d" data-i18n="settings.mem.tidyD">After 3 AM Zumi merges notes that say the same thing and sets the older ones aside. Nothing is deleted; each tidy-up can be undone in the Memory tab.</span></span>
+                  <input type="checkbox" class="sw" id="mem-tidy">
+                </label>
+                <p id="mem-tidy-note" class="note" aria-live="polite"></p>
+              </div>
             </section>
             <section class="card" id="developer-card">
               <div class="ghead"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><h2 data-i18n="settings.developer">Developer</h2></div>

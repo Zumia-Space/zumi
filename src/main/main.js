@@ -900,6 +900,7 @@ const talkVoice = createTalkVoiceCore({
   kokoro: () => kokoroTts,
   cloud: () => cloud,
   isLiveSay: (sayId) => Boolean(scheduler && scheduler.isLive(sayId)),
+  liveSayLang: (sayId) => (scheduler ? scheduler.liveLang(sayId) : null),
   takeLiveReply: (turnId) => { const live = liveReplies.get(turnId); if (live) liveReplies.delete(turnId); return live || null; },
   saySilent: (sayId) => Boolean(sayId && testBuildRun && process.env.ZUMI_TEST_SAY_SILENT),
   openExternal: (url) => shell.openExternal(url),
@@ -1225,7 +1226,7 @@ function sayEvent(name) {
 // change maps to nothing -- the old "task X has a new update" line is gone for good.
 let lineFromReactionFn = null; // speech-scheduler.mjs lineFromReaction, loaded in app.whenReady
 function boardReactionToSay(r) {
-  const line = scheduler && lineFromReactionFn ? lineFromReactionFn(r) : null;
+  const line = scheduler && lineFromReactionFn ? lineFromReactionFn(r, { desk: OWNER_ADMIN }) : null; // T-31-DESK: the desk speaks board asks
   if (line) scheduler.enqueue(line.kind, line.payload);
 }
 // TTS result shape is unchanged ({ ok, mime, audios: Buffer[], voice } | { ok:false, error }); the ROUTE, the provider
@@ -1844,7 +1845,7 @@ app.whenReady().then(async () => {
     scheduler = createSpeechScheduler({
       prefs: settingsNow,
       signals: () => ({ idleSec: idleSec(), windowVisible, waitingCount: boardWaitingCount, watchCount: agentCore.watchCount() }),
-      checkinHours: agentCore.checkinHours, onSaid: agentCore.onSaid, address: agentCore.address,
+      checkinHours: agentCore.checkinHours, onSaid: agentCore.onSaid, onDone: agentCore.onLineDone, address: agentCore.address,
       // A line with no listener yet is handed back as busy (a P1 ask is re-held, the rest dropped) instead of vanishing.
       emit: (line) => { if (sayReady) sendToRenderer('speech:say', line); else queueMicrotask(() => scheduler.ack(line.sayId, { spoken: false, reason: 'busy' })); },
       log: (m) => process.stdout.write(`[speech] ${m}\n`),
@@ -1877,7 +1878,8 @@ app.whenReady().then(async () => {
       settings: { get: loadSettings, set: saveSettings },
       send: (payload) => sendToRenderer('hud:feed', payload),
       // talk-mode: the poll also runs while a talk level is on (PLAN F6), and each board change is mapped into the scheduler.
-      talkActive: () => Boolean(talkPrefsFn) && talkPrefsFn(loadSettings()).talkLevel !== 'off',
+      // T-31-DESK (CONTRACT-DESK 1.1, S3): the owner build reads the board even with talk and the HUD off, so the desk stays current.
+      talkActive: () => OWNER_ADMIN || (Boolean(talkPrefsFn) && talkPrefsFn(loadSettings()).talkLevel !== 'off'),
       onReaction: (r) => boardReactionToSay(r),
       onBoardStatus: (ok) => { if (scheduler) scheduler.enqueue('event', { event: ok ? 'boardBack' : 'boardLost' }); },
       onWaiting: (n) => { boardWaitingCount = n; },

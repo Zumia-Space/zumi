@@ -74,9 +74,10 @@ const open = (dir = vids) => createSceneRooms({ manifestPath: path.join(manDir, 
 
 ok(DEFAULT_SCENE === 'current', "default id is 'current'");
 let list = open().list();
-// Owner 03-11: the 7 approved rooms are the built-in rooms and a fresh install opens in the beach cabin he uses (manifest `default`).
-ok(man.default === 'beach-cabin' && checkScenesManifest(man).ok, "the manifest's start room is beach-cabin, and the schema accepts it");
-ok(list.selected === 'beach-cabin', 'default: a fresh install with the videos shows the beach cabin', list.selected);
+// OSS-02 0.3.9 (owner 28-11: "cho mặc định phòng Cozy thôi các phòng kia cài mới có"): a fresh install opens in the Cozy study (manifest `default`),
+// the one room the official installer ships; the other video rooms come from the Marketplace.
+ok(man.default === 'cozy-study' && checkScenesManifest(man).ok, "the manifest's start room is cozy-study, and the schema accepts it", man.default);
+ok(list.selected === 'cozy-study', 'default: a fresh install with the videos shows the Cozy study', list.selected);
 ok(list.rooms.length === 7 && list.rooms.every((r) => r.url === `app://zumi/scenes/${r.id}.mp4`), 'list: 7 rooms with app:// urls', list.rooms.length);
 ok(!('sceneRoom' in store.get()), 'default: listing never writes the setting');
 ok(resolveSelectedScene('no-such-room', ['cozy-study']) === 'current', 'default: an unknown pick with no manifest default falls back to current');
@@ -96,7 +97,8 @@ list = open().select('../../etc');
 ok(list.selected === 'beach-cabin' && store.get().sceneRoom === 'beach-cabin', 'persist: an unknown id is ignored, the old pick stays');
 fs.writeFileSync(path.join(vids, fakeMan.rooms[5].file), 'tampered!!!!!!!!!!!!!!'.slice(0, fakeMan.rooms[5].bytes));
 list = open().list();
-ok(list.selected === 'current' && !list.rooms.some((r) => r.id === 'beach-cabin'), 'a changed video file is dropped and the pick falls back to current', JSON.stringify(list.rooms.map((r) => r.id)));
+// 0.3.9: the pick falls back to the manifest's start room when it is listed (cozy-study), as resolveSelectedScene says (row above)
+ok(list.selected === 'cozy-study' && !list.rooms.some((r) => r.id === 'beach-cabin'), 'a changed video file is dropped and the pick falls back to the start room (cozy-study)', JSON.stringify({ selected: list.selected, rooms: list.rooms.map((r) => r.id) }));
 list = open().select('current');
 ok(list.selected === 'current' && store.get().sceneRoom === 'current', "persist: picking 'Current room' back is stored too");
 const sr = open();
@@ -275,12 +277,12 @@ ok(/\.picker\[hidden\]\s*\{\s*display:\s*none/.test(css), "toolbar: .picker[hidd
   const { sceneLabel } = await import('../src/renderer/room/messages.js');
   const fresh = resolveRoomLaunch({}, rooms);
   const startScene = resolveSelectedScene(undefined, man.rooms.map((r) => r.id), man.default);
-  ok(fresh.selected === 'default-v2' && startScene === 'beach-cabin', 'fresh data dir: room default-v2 with the beach cabin video over it', `${fresh.selected} / ${startScene}`);
+  ok(fresh.selected === 'default-v2' && startScene === 'cozy-study', 'fresh data dir: room default-v2 with the Cozy study video over it', `${fresh.selected} / ${startScene}`);
   const sceneNodes = { ...nodes, 'room-picker': mkSelect() };
   let scene = man.rooms.find((r) => r.id === startScene);
   await initRoomSettings({ rooms: { list: async () => ({ rooms, selected: fresh.selected }) } }, (id) => sceneNodes[id], { sceneName: () => (scene ? sceneLabel(scene) : null) });
   const shownIn = (s) => { const o = s.options[s.selectedIndex]; return o ? o.textContent : ''; };
-  ok(shownIn(sceneNodes['room-picker']) === 'Beach cabin', 'Settings > Room on a fresh data dir reads "Beach cabin", the room on the stage', shownIn(sceneNodes['room-picker']));
+  ok(shownIn(sceneNodes['room-picker']) === 'Cozy study', 'Settings > Room on a fresh data dir reads "Cozy study", the room on the stage', shownIn(sceneNodes['room-picker']));
   scene = null; // the toolbar picks "Current room": the painted plate is what shows
   for (const f of docListeners['zumi:scene-changed'] || []) await f();
   await new Promise((r) => setTimeout(r, 0));

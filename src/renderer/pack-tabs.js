@@ -80,6 +80,7 @@ export function initPackTabs({ openZumiTab }) {
     webview.addEventListener('did-fail-load', () => { entry.note.hidden = false; });
     entry.host.appendChild(webview);
     entry.webview = webview;
+    if (t.stage) document.dispatchEvent(new CustomEvent('zumi:stage-open')); // app.js hands the new room its avatar baseline (avatar-rev.js)
   }
 
   // Called on add and on every app language switch (like the built-in tabs' data-i18n repaint).

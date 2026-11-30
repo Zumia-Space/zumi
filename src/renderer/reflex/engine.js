@@ -150,6 +150,13 @@ export class ReflexEngine {
     // acc.reach for ONE hand, and skipped when a real gesture already drives that hand.
     this.workExpression = null; // T-31 C1 step 10: the work loop's held expression (the look-at-anh smile,
     // setWorkExpression) -- added to acc.expr each frame, after the life layer and the player.
+    // T-31-DESK alpha.19 (video rooms type like the 3D room, room/video-seated.js): while the 3D room's seated controller owns her limbs,
+    // applyPose leaves the root, legs, arms, hands, fingers and limb clips to it. Gestures still play their head, torso and face; their
+    // reaches and wrist bones are dropped. gazeCamera: the camera the gaze is measured against (the controller's, on the virtual monitor
+    // at work), null = the stage camera. lifeHold 0..1: the idle sway and breath go still under a planned motion (the core's setHold).
+    this.limbsExternal = false;
+    this.gazeCamera = null;
+    this.lifeHold = 0;
     this.lastInputAt = performance.now();
     this.nextBoredAt = 0;
     this.nextVarietyAt = this.lastInputAt + rand(random, IDLE_VARIETY_MIN_MS, IDLE_VARIETY_MAX_MS);
@@ -429,13 +436,22 @@ export class ReflexEngine {
   // Idle life + gaze are the core's layers (avatar-core/life-gaze.js); the engine only says what is going on around her.
   lifeLayer(acc, now) {
     if (!this.lifeEnabled) return;
-    this.gaze.lifeLayer(acc, now, { camera: this.camera, busy: this.isBusy(now), sleepy: this.states.has('sleepy'), typing: this.states.has('typing'), speaking: Boolean(this.speechMouth), working: this.working });
+    this.gaze.lifeLayer(acc, now, { camera: this.gazeCamera || this.camera, busy: this.isBusy(now), sleepy: this.states.has('sleepy'), typing: this.states.has('typing'), speaking: Boolean(this.speechMouth), working: this.working, hold: this.lifeHold });
   }
 
-  gazeLayer(acc, now, dt) { this.gaze.gazeLayer(acc, now, dt, this.camera, this.rig.nodes.head); }
+  gazeLayer(acc, now, dt) { this.gaze.gazeLayer(acc, now, dt, this.gazeCamera || this.camera, this.rig.nodes.head); }
 
   applyPose(acc, dt) {
     const rig = this.rig, nodes = rig.nodes;
+    if (this.limbsExternal) { // alpha.19: the seated controller wrote root, legs, arms and fingers this frame; the wrists are arm parts too
+      for (const n of ['leftHand', 'rightHand']) if (acc.bones[n]) acc.bones[n].fill(0);
+      const final = applyTorso(nodes, acc.bones);
+      const ex = mixExpressions(acc.expr);
+      applyExpressions(this.vrm, ex);
+      this.lastFinal = { final, ex };
+      this.vrm.update(dt);
+      return;
+    }
     const sampled = this.clips.sample(acc.clips);
     if (!sampled && this.clips.wasActive) this.vrm.humanoid.resetNormalizedPose();
     this.clips.wasActive = sampled;

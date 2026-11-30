@@ -67,6 +67,8 @@ const OWNER_OPS = new Set(['routing.set', 'routing.reset', 'roles.set', 'roles.r
 export const PHONE_TOKEN_LABEL = 'phone-test';
 // Ops Zumi relays from chat. Exactly three (Coordinator QC 02-10).
 const RELAY_OPS = new Set(['ask.answer', 'feedback.add', 'inbox.submit']);
+/** A copy of the relay allowlist, sorted (scripts/check-board-bridge.mjs pins it to exactly three; T-31-DESK adds none). */
+export const relayOps = () => [...RELAY_OPS].sort();
 // Board-wide settings the page renders as a control from one GET /api/v1/state field, each written by one op. When the
 // PAGE channel cannot write that op (both are refused in every build: board-wide settings stay on the web board), the
 // field is dropped from the state the page reads, so the page never renders a control whose click can only come back
@@ -120,7 +122,12 @@ const READ_ROUTES = new Set([
   '/healthz', '/api/v1/state', '/api/v1/whoami', '/api/v1/turns', '/api/v1/events', '/api/v1/quota', '/api/v1/tokens',
   '/api/v1/supervisor', // T-31 supervisor port: the Board tab's strip, task chip and L3 button (public/app.js ensureSupervisor)
   '/api/v1/history', // the state window's "load older" (public/app.js loadHistory): one task's archived asks/feedback, read-only
+  // W-42 skills in app (FABLE-SKILLS-IN-APP-PLAN section 5.4): the agent skill inventory side document, read by the Skills tab's owner-only
+  // Agent view (agent-skills.mjs) in-process; served as published, never written. GET only (a POST/PUT is 405 like every listed read).
+  '/api/v1/skills',
 ]);
+/** A copy of the read allowlist, sorted (scripts/check-board-bridge.mjs pins it: W-42 adds /api/v1/skills and nothing else). */
+export const readRoutes = () => [...READ_ROUTES].sort();
 const GET_ONLY_ROUTES = new Set(['/api/stats']); // Stats tab: GET only, no HEAD (same rule as Electron 0.2.10)
 const READ_ROUTE_PATTERNS = [
   /^\/api\/v1\/media\/[A-Za-z0-9_-]+(\/link)?$/,
@@ -506,15 +513,19 @@ export function createBridge({ upstreamOrigin, getToken, getBasicAuth, publicDir
      * token.*). The body is fixed here: role owner, `device: true` (the board's D3 limits), the fixed label, a fresh name.
      * @returns {Promise<{ok:true, id:string, name:string, token:string} | {ok:false, status:number, error:string}>}
      *   `token` is the plaintext the board reveals once; the caller puts it in the QR and nowhere else.
+     * Sent as the owner WEB LOGIN only (Basic + CSRF, NO X-Laneboard-Token): since W-42 5A (Laneboard c95286e) the board
+     * mints a device token only for `via:'proxy'`, and X-Laneboard-Token, when present, alone decides the actor
+     * (GATE-OPTIONS 26-11, option A, condition 1). THIS call alone: every other call keeps the app-token identity.
      */
     async issueDeviceToken({ now = new Date() } = {}) {
       const a = auth();
       if (!a) return { ok: false, status: 401, error: 'locked' };
       if (isAuthRejected?.()) return { ok: false, status: 401, error: 'auth_rejected' };
+      if (!a.basic) return { ok: false, status: 401, error: 'no_login' }; // a bearer alone can never be the web login
       const day = now.toISOString().slice(0, 10).replace(/-/g, '');
       const name = `phone-${day}-${crypto.randomBytes(2).toString('hex')}`;
       const body = JSON.stringify({ version: 1, op: 'token.issue', request_id: `zumi-host-${crypto.randomUUID()}`, target_id: name, data: { role: 'owner', device: true, label: PHONE_TOKEN_LABEL } });
-      const res = await upstreamFetch(base, '/api/v1/write', { method: 'POST', auth: a, body, note: noteUpstream });
+      const res = await upstreamFetch(base, '/api/v1/write', { method: 'POST', auth: { basic: a.basic, bearer: null }, body, note: noteUpstream });
       const out = await res.json().catch(() => ({}));
       if (!res.ok || typeof out.token !== 'string' || typeof out.id !== 'string') return { ok: false, status: res.status, error: String(out.error || 'issue_failed') };
       return { ok: true, id: out.id, name, token: out.token };

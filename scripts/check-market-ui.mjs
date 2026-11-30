@@ -72,7 +72,7 @@ const browser = await chromium.launch({ executablePath: EXE, headless: true, arg
 
 /** fetchImpl: 'ok' serves the bytes, a number answers that status, 'offline' throws the way fetch does with no network. */
 // decorate: changes market.list's answer on its way to the page (T-31-mkt-previews: the host's preview data URIs are check:market-store-host).
-async function open({ w = 1366, h = 768, lang = 'en', bundled = false, modelPresent = bundled, serverBytes = goodZip, net = 'ok', catalog = [item(goodZip)], dataDir: given = null, boardTab = false, decorate = null } = {}) {
+async function open({ w = 1366, h = 768, lang = 'en', bundled = false, modelPresent = bundled, serverBytes = goodZip, net = 'ok', catalog = [item(goodZip)], dataDir: given = null, boardTab = false, decorate = null, over = null, init = null, before = null } = {}) {
   const dataDir = given || path.join(tmp, `d${++run}`); fs.mkdirSync(dataDir, { recursive: true });
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   const errors = []; page.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]));
@@ -92,9 +92,12 @@ async function open({ w = 1366, h = 768, lang = 'en', bundled = false, modelPres
   });
   // boardTab: the handlers the Tauri sidecar answers with (main.mjs: the Laneboard card around the market host, 0.3.5-alpha.9.10).
   const handlers = boardTab ? (await import('../tauri/sidecar/board-tab.mjs')).withBoardTab(host.handlers, { dataDir, settings: () => readSettings(dataDir), saveSettings: (p) => saveSettings(dataDir, p) }) : host.handlers;
-  await page.exposeFunction('__market', async (name, id) => { const r = await handlers[`market.${name}`](id); return name === 'list' && decorate ? decorate(r) : r; });
+  const hs = over ? over(handlers) : handlers; // section 12: a stand-in for the room installs
+  await page.exposeFunction('__market', async (name, id) => { const r = await hs[`market.${name}`](id); return name === 'list' && decorate ? decorate(r) : r; });
   await page.addInitScript(`window.__uiLang = ${JSON.stringify(lang)};`);
   await page.addInitScript(STUB);
+  if (init) await page.addInitScript(init);
+  if (before) await before(page); // section 12: routes the page needs before it boots
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('#market-cats .stab'), null, { timeout: 30000 });
   // The stage fills its room picker only with the 3D room on, and there is none in this harness: fill it the way paintScenePicker does. The app's own change listener stays.
@@ -396,6 +399,93 @@ for (const [w, h] of [[1680, 987], [1366, 768], [1280, 800], [900, 600]]) for (c
     if (shotsDir) { await card(page, 'room.sky-loft').click(); await shot(page, `market-previews-${lang}-${w}x${h}`); }
     await page.close();
   }
+}
+
+// ---------- 12. OSS-02 0.3.9 (owner 28-11: "cho mặc định phòng Cozy thôi các phòng kia cài mới có"): Install of a room switches the stage ----------
+// The Cozy base is on the stage (scene cozy-study). A room install must move the stage to it through the stage's own switch (pickers.use, the
+// scene picker's change event, zumi.scenes.select), after the room list was re-read (gate C11: roomsChanged finishes first). Night City (the
+// painted room, same id default-v2) reloads the room and shows the room itself (scene 'current'). Removing the room in use goes back to the
+// rooms.json default, cozy-study. The host is a stand-in here (a room pack needs a real 1920x1080 mp4 probe; the real installs are
+// check:room-packs and check:market-e2e): it answers install/remove ok and changes the stage's video list the way the sidecar would.
+{
+  const roomItem = (id, activates, name) => ({ id, kind: 'room', version: '1.0.0', licence: 'LicenseRef-Zumia', author: 'Zumia', name: { en: name, vi: name }, needs: ['data-only'], activates, bytes: 3_700_000, download: { url: `https://github.com/x/packs/${id}.zip`, sha256: sha256(goodZip), bytes: goodZip.length } });
+  const catalog = [item(goodZip), roomItem('room.zen-garden', 'zen-garden', 'Zen garden room'), roomItem('room.night-city', 'default-v2', 'Night City')];
+  // The stage's bridge for this section: the video list the sidecar would answer (the Cozy base's one built-in video room, then the packs),
+  // its fallback to the rooms.json default when the picked room leaves, and a count of the painted-room re-reads (zumi.rooms.list).
+  const INIT = `(() => {
+    const st = window.__stage = { scenes: { selected: 'cozy-study', geometry: null, rooms: [{ id: 'cozy-study', label: 'Cozy study' }] }, roomLists: 0 };
+    window.__addScene = (id, label) => { if (!st.scenes.rooms.some((r) => r.id === id)) st.scenes.rooms.push({ id, label }); };
+    window.__dropScene = (id) => { st.scenes.rooms = st.scenes.rooms.filter((r) => r.id !== id); if (st.scenes.selected === id) st.scenes.selected = 'cozy-study'; };
+    window.zumi.scenes = { list: async () => structuredClone(st.scenes), select: async (id) => { window.__picked.push(['room', id]); if (id === 'current' || st.scenes.rooms.some((r) => r.id === id)) st.scenes.selected = id; return structuredClone(st.scenes); }, onChange: () => () => {} };
+    // the painted room the sidecar serves: the Cozy base, or Night City while its pack is installed (same id default-v2)
+    st.nc = false;
+    const entry = () => ({ id: 'default-v2', source: 'default-v2', schemaVersion: 2, label: st.nc ? 'Night City' : 'Cozy study', hasManifest: true, url: location.origin + (st.nc ? '/__room/nc/room.json' : '/__room/cozy/room.json'), warnings: [], stats: null });
+    window.__setNightCity = (on) => { st.nc = on; };
+    window.zumi.rooms = { list: async () => { st.roomLists++; return { rooms: [entry()], selected: 'default-v2', geometry: null }; } };
+    window.__roomFetches = [];
+  })();`;
+  const state = new Map(catalog.map((c) => [c.id, 'available']));
+  let pageRef = null;
+  const over = (h) => ({
+    ...h,
+    'market.list': async () => { const l = await h['market.list'](); return { ...l, items: l.items.map((i) => (state.has(i.id) ? { ...i, state: state.get(i.id) } : i)) }; },
+    'market.install': async (id) => {
+      if (!id.startsWith('room.')) return h['market.install'](id);
+      state.set(id, 'installed');
+      const it = catalog.find((c) => c.id === id);
+      if (it.activates !== 'default-v2') await pageRef.evaluate(([a, n]) => window.__addScene(a, n), [it.activates, it.name.en]);
+      else await pageRef.evaluate(() => window.__setNightCity(true));
+      return { ok: true };
+    },
+    'market.remove': async (id) => {
+      if (!id.startsWith('room.')) return h['market.remove'](id);
+      state.set(id, 'available');
+      const it = catalog.find((c) => c.id === id);
+      if (it.activates !== 'default-v2') await pageRef.evaluate((a) => window.__dropScene(a), it.activates);
+      else await pageRef.evaluate(() => window.__setNightCity(false));
+      return { ok: true };
+    },
+  });
+  const ROOMS = { cozy: path.join(ROOT, 'resources-pinned', 'room-cozy'), nc: path.join(ROOT, 'resources-pinned', 'room-v2') };
+  const roomFetches = [];
+  const before = (p) => p.route('**/__room/**', (route) => {
+    const m = /\/__room\/(cozy|nc)\/([\w.-]+)$/.exec(new URL(route.request().url()).pathname);
+    const file = m ? path.join(ROOMS[m[1]], m[2]) : null;
+    if (m && m[2] === 'room.json') roomFetches.push(m[1]);
+    if (!file || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
+    return route.fulfill({ status: 200, contentType: file.endsWith('.json') ? 'application/json' : file.endsWith('.png') ? 'image/png' : 'model/gltf-binary', body: fs.readFileSync(file) });
+  });
+  const { page, errors } = await open({ catalog, over, init: INIT, before });
+  pageRef = page;
+  // the stage as a fresh 0.3.9 install starts: the Cozy base loaded (the View picker shows only with a v2 room), scene cozy-study
+  const based = await page.waitForFunction(() => !document.getElementById('room-view-picker').hidden && document.getElementById('scene-select').value === 'cozy-study' && !document.getElementById('scene-picker').hidden, null, { timeout: 60000 }).then(() => true, () => false);
+  ok(based && roomFetches.includes('cozy'), '12.0 the Cozy base is on the stage (v2 room loaded, scene picker on cozy-study)', await page.evaluate(() => ({ view: !document.getElementById('room-view-picker').hidden, value: document.getElementById('scene-select').value, picker: !document.getElementById('scene-picker').hidden })));
+  await page.locator('[data-cat="room"]').click();
+  const stageOn = (id) => page.waitForFunction((i) => document.getElementById('scene-select').value === i && window.__picked.some((p) => p[0] === 'room' && p[1] === i), id, { timeout: 8000 }).then(() => true, () => false);
+  // (1) Install a video room: the stage switches to it
+  await card(page, 'room.zen-garden').locator('button.market-go').click();
+  await installed(page, 'room.zen-garden').catch(() => {});
+  const zen = await stageOn('zen-garden');
+  ok(zen, '12.1 Install room.zen-garden: the stage switches to it (#scene-select = zen-garden, zumi.scenes.select(zen-garden))', await page.evaluate(() => ({ value: document.getElementById('scene-select').value, picked: window.__picked })));
+  ok(zen && !(await page.locator('#scene-picker').evaluate((e) => e.hidden)), '12.1 ...and the room picker is shown');
+  // (3) Remove the room in use: back to the rooms.json default
+  await card(page, 'room.zen-garden').click();
+  await detail(page).locator('button[data-act="remove"]').click({ timeout: 5000 }).catch(() => {});
+  const back = await page.waitForFunction(() => document.getElementById('scene-select').value === 'cozy-study', null, { timeout: 8000 }).then(() => true, () => false);
+  ok(zen && back, '12.3 Remove of the room in use: the stage is back on cozy-study (rooms.json default)', await page.evaluate(() => ({ value: document.getElementById('scene-select').value, scenes: window.__stage.scenes })));
+  // (2) Install Night City: the painted room is re-read and the stage shows the room itself (scene 'current')
+  const listsBefore = await page.evaluate(() => window.__stage.roomLists);
+  const ncFetchesBefore = roomFetches.filter((x) => x === 'nc').length;
+  await card(page, 'room.night-city').locator('button.market-go').click();
+  await installed(page, 'room.night-city').catch(() => {});
+  const nc = await stageOn('current');
+  const listsAfter = await page.evaluate(() => window.__stage.roomLists);
+  ok(listsAfter > listsBefore, '12.2 Install room.night-city: the painted room is re-read (zumi.rooms.list after the install)', `${listsBefore} -> ${listsAfter}`);
+  ok(roomFetches.filter((x) => x === 'nc').length > ncFetchesBefore, '12.2 ...and reloaded: the stage fetches Night City\'s room.json (same id default-v2, gate C11)', JSON.stringify(roomFetches));
+  ok(nc, "12.2 ...and the stage shows Night City itself (#scene-select = current, zumi.scenes.select('current'))", await page.evaluate(() => ({ value: document.getElementById('scene-select').value, picked: window.__picked })));
+  ok(!errors.length, '12 no page error', errors.join(' | '));
+  await shot(page, 'market-room-switch-en-1366x768');
+  await page.close();
 }
 
 await browser.close();

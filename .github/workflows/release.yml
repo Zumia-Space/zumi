@@ -88,6 +88,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tauri/build.ps1 -Flavour public -SkipNpm -UseDefaultLocalAppData
 
+      # OSS-02 0.3.9 (gate C7): the typing idle must be in the official renderer and never in a public one.
+      - name: Seated controller in the renderer
+        run: node scripts/check-seated-sentinel.mjs tauri/ui/app.js "$( [ "$GITHUB_EVENT_NAME" = push ] && echo official || echo public )"
+
       - name: Installer payload and flavour
         run: |
           setup=$(ls tauri/src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)

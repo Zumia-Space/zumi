@@ -457,9 +457,11 @@ const waitFor = (fn, ms = 30000) => new Promise((resolve, reject) => {
     const undone = await call('soul.undo');
     ok(undone && undone.ok === true && undone.soul.ownerName === '', 'soul.undo restores the previous soul', JSON.stringify(undone));
     const rh = await call('rhythm.get');
-    ok(rh && rh.learning === true && Array.isArray(rh.activeProb) && JSON.stringify(rh.checkinHours) === '[12,16]' && rh.watchLevel === 'on', 'rhythm.get: learning, v1 check-ins, watcher on', JSON.stringify(rh && rh.checkinHours));
+    ok(rh && rh.learning === true && Array.isArray(rh.activeProb) && JSON.stringify(rh.checkinHours) === '[12,16]' && rh.watchLevel === 'off', 'rhythm.get: learning, v1 check-ins, watcher off by default (T-31-A16-INT)', JSON.stringify(rh && rh.checkinHours));
     const paused = await call('rhythm.pause', true);
     ok(paused && paused.paused === true && fs.existsSync(path.join(aDir, 'rhythm', 'state.json')), 'rhythm.pause lands in <data-dir>/rhythm/state.json');
+    const on = await call('watch.setLevel', 'on');
+    ok(on && on.watchLevel === 'on' && JSON.parse(fs.readFileSync(path.join(aDir, 'settings.json'), 'utf8')).watchLevel === 'on', 'watch.setLevel on persists (the own switch of the person)');
     const off = await call('watch.setLevel', 'off');
     ok(off && off.watchLevel === 'off' && JSON.parse(fs.readFileSync(path.join(aDir, 'settings.json'), 'utf8')).watchLevel === 'off', 'watch.setLevel off persists');
     const reset = await call('rhythm.reset');

@@ -1,6 +1,7 @@
 //! One task from a chat sentence to the end: the thin wiring the host (and the goal harness) use. It builds the
 //! transport, the gate with its tools, the hands session (policy from the user's sentence, armed helper, kill watch),
 //! runs the loop and returns how it ended. Nothing here decides anything: the decisions are the gate's and the helper's.
+use crate::ask_user::{Ask, AskSetup, AskUserTool, Chain, ChainStore};
 use crate::cancel::{Cancel, OnCancel};
 use crate::hands_setup::{arm, extract_paths, policy_for};
 use crate::hands_tools::{hands_tools, Guard, HandsClient, HandsCtx, KillWatch, SharedLink, StdioHands};
@@ -49,6 +50,8 @@ pub struct TaskExtras {
     pub skills: Option<String>,
     /// R6c C: where a finished run offers its sentence and reply (`__host.memoryAddTurn`). None: nothing is offered.
     pub turn_log: Option<Box<dyn RpcCall>>,
+    /// L4: the run may ask the person (`ask.user`), and may be the next run of a chain that asked. None: no ask tool.
+    pub ask_user: Option<AskSetup>,
 }
 
 pub struct HandsOpts {
@@ -117,6 +120,14 @@ pub fn run_task_with(opts: TaskOpts, extras: TaskExtras, meter: &mut dyn Meter, 
         None => {}
     };
     let turn_log = extras.turn_log;
+    // L4: the chain this run belongs to. A new task starts its own; a resumed one carries the first sentence, the asks and the
+    // answers. Its trusted text is the first sentence plus what the person TYPED; a tapped option's label is model text.
+    let (chain, ask_cards, ask_store) = match extras.ask_user {
+        Some(a) => (Some(a.resume.unwrap_or_else(|| Chain::new(&opts.task_id, &opts.sentence))), Some(a.cards), Some(a.store)),
+        None => (None, None, None),
+    };
+    let resumed = chain.as_ref().is_some_and(|c| !c.asks.is_empty());
+    let person_words = chain.as_ref().map_or_else(|| vec![opts.sentence.clone()], Chain::person_words);
     let audit = zumi_audit::Audit::open(&opts.loop_audit).map_err(|e| format!("audit: {e}"))?;
     // Every origin the agent may reach itself is one the user added: the endpoint and the MCP servers of their settings.
     // One refusal line per refused request goes to the loop's audit file (origin and code word, nothing else).
@@ -158,9 +169,11 @@ pub fn run_task_with(opts: TaskOpts, extras: TaskExtras, meter: &mut dyn Meter, 
     }
     if let Some(h) = &opts.hands {
         std::fs::create_dir_all(&h.control_dir).map_err(|e| format!("control dir: {e}"))?;
-        let named = extract_paths(&opts.sentence);
+        // The hands policy is drawn from the person's own words only (a resumed run: the first sentence and the typed answers).
+        let words = person_words.join("\n");
+        let named = extract_paths(&words);
         let policy_file = h.control_dir.join("policy.json");
-        std::fs::write(&policy_file, serde_json::to_string_pretty(&policy_for(&opts.sentence, &named)).unwrap_or_default()).map_err(|e| format!("policy: {e}"))?;
+        std::fs::write(&policy_file, serde_json::to_string_pretty(&policy_for(&words, &named)).unwrap_or_default()).map_err(|e| format!("policy: {e}"))?;
         let helper = StdioHands::spawn_with_key(&h.exe, h.accept_key.as_deref()).map_err(|e| format!("helper: {e}"))?;
         // Any cancel but the hotkey (which the helper handles itself): end the helper process, so a long call in flight
         // stops at once instead of running to its end.
@@ -211,13 +224,21 @@ pub fn run_task_with(opts: TaskOpts, extras: TaskExtras, meter: &mut dyn Meter, 
             Err(e) => mcp_events.push(json!({ "ev": "mcp", "server": name, "ok": false, "error": e.code(), "detail": e.detail() })),
         }
     }
-    let mut gate_cfg = GateConfig::new(&opts.task_id, granted, vec![opts.sentence.clone()]);
+    let mut raised = None;
+    if let (Some(cards), Some(c)) = (ask_cards, &chain) {
+        let tool = AskUserTool::new(cards, &c.id, c.asks.len());
+        raised = Some(tool.raised());
+        tools.push(Box::new(tool));
+        granted.push(Cap::AskUser);
+    }
+    let mut gate_cfg = GateConfig::new(&opts.task_id, granted, person_words.clone());
     gate_cfg.prior_usd = prior_usd;
     gate_cfg.max_total_usd = opts.max_total_usd;
     let mut gate = ToolGate::new(gate_cfg, tools, Box::new(audit));
     // R7 K1: skill text is text the user did not write. A task that carries it starts tainted, like a task with an MCP tool.
     let skills = extras.skills.clone().filter(|s| !s.trim().is_empty());
-    if skills.is_some() {
+    // L4: a chain that read tainted text in any run stays tainted in every later run.
+    if skills.is_some() || chain.as_ref().is_some_and(|c| c.tainted) {
         gate.start_tainted();
     }
     sink(json!({ "ev": "task_start", "t_unix_ms": unix_ms(), "task": opts.task_id }));
@@ -226,8 +247,12 @@ pub fn run_task_with(opts: TaskOpts, extras: TaskExtras, meter: &mut dyn Meter, 
     }
     // R5 saved steps: the same words as an earlier clean run repeat that run through the same gate, with no model call. A step that
     // fails ends the replay, deletes the recipe and hands the sentence to the model with a note.
-    let store = extras.saved_steps.as_ref().filter(|_| hands_ctx.is_some()).map(|p| Store::new(p.clone()));
-    let mut user = opts.sentence.clone();
+    // A resumed run is never replayed nor saved: its words are an answer, not a request.
+    let store = extras.saved_steps.as_ref().filter(|_| hands_ctx.is_some() && !resumed).map(|p| Store::new(p.clone()));
+    let mut user = match &chain {
+        Some(c) if resumed => c.next_message(),
+        _ => opts.sentence.clone(),
+    };
     let mut fell_back = false;
     let mut replayed: Option<Outcome> = None;
     if let Some(recipe) = store.as_ref().and_then(|st| st.find(&opts.sentence, unix_ms())) {
@@ -276,6 +301,19 @@ pub fn run_task_with(opts: TaskOpts, extras: TaskExtras, meter: &mut dyn Meter, 
             o
         }
     };
+    // L4: the run asked. The chain (with this ask, and tainted if this run read tainted text) is what the answer resumes.
+    if let (StopReason::NeedsYou(card), Some(mut c), Some(path)) = (&outcome.stop, chain, ask_store) {
+        let ask = raised.as_ref().and_then(|r| r.borrow().as_ref().and_then(|v| Ask::from_card(v, &opts.task_id)));
+        let stored = match ask {
+            Some(a) => {
+                c.tainted |= gate.tainted_seen();
+                c.asks.push(a);
+                ChainStore::new(path).record(&c)
+            }
+            None => Err("the raised card could not be read back".to_string()),
+        };
+        sink(json!({ "ev": "needs_you", "t_unix_ms": unix_ms(), "card": card, "chain": c.id, "asks": c.asks.len(), "stored": stored.is_ok(), "error": stored.err() }));
+    }
     // R6c C: a run that finished with a reply offers the pair to memory. The sidecar keeps it only when Memory is on (local file, nothing
     // uploaded). A sidecar that cannot take it never fails the run: the event says so.
     if let Some(mut log) = turn_log {
